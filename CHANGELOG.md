@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.13-beta.15
+
+- **Click to place your location.** In *Drop a pin on the map*, click anywhere on the large map and the pin moves there; then press *Use this location*.
+- Marketplace icon now uses the Home Assistant blue, matching the banner.
+- Updated My radio screenshot.
+
 ## 0.4.13-beta.14
 
 - **Export private key.** My radio → ⚙ → Key Management now has *Export Private Key*, next to Import. Admins only; you type EXPORT to confirm. The key is read from the radio on request, shown masked with Reveal, Copy and Download backup, and cleared when you close the dialog. Home Assistant never saves it. It's in the same 128-character form Import accepts. Radios whose firmware has export turned off say so.

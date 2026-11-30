@@ -113,9 +113,44 @@ export class MeshCoreLocationMap extends LitElement {
           const loc = (e as CustomEvent<{ location?: [number, number] }>).detail?.location;
           if (Array.isArray(loc) && loc.length === 2) this._picked = [Number(loc[0]), Number(loc[1])];
         });
+        void this._listenForClicks(map);
       }
       void this._centre(map);
     }
+  }
+
+  /**
+   * Clicking the large map moves the pin there. ha-map (2026.10+) runs on
+   * MapLibre (engine._map; click gives lngLat); older ones on Leaflet
+   * (leafletMap; click gives latlng). A drag doesn't count as a click.
+   */
+  private async _listenForClicks(map: HaMapElement) {
+    type Click = { lngLat?: { lat: number; lng: number }; latlng?: { lat: number; lng: number } };
+    type Clickable = { on?: (ev: string, fn: (e: Click) => void) => void; getCanvas?: () => HTMLElement; getContainer?: () => HTMLElement };
+    for (let i = 0; i < 60; i++) {
+      if (!map.isConnected) return;
+      const h = map as unknown as { _engine?: { _map?: Clickable }; leafletMap?: Clickable };
+      const target = h._engine?._map ?? h.leafletMap;
+      if (target?.on) {
+        target.on('click', (e: Click) => {
+          const p = e.lngLat ?? e.latlng;
+          if (p) this._placePin(map, p.lat, p.lng);
+        });
+        const el = target.getCanvas?.() ?? target.getContainer?.();
+        if (el) el.style.cursor = 'crosshair';
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
+  private _placePin(map: HaMapElement, lat: number, lon: number) {
+    this._picked = [lat, lon];
+    (map as unknown as { editableLocations?: unknown[] }).editableLocations = [{
+      id: 'shared', location: [lat, lon], radius: 0, name: this.label || 'Location',
+      icon: 'mdi:map-marker', location_editable: true, radius_editable: false,
+    }];
+    for (const ms of [50, 250]) setTimeout(() => pinMarker(map), ms);
   }
 
   /** Centre on the location once the map is ready. */
@@ -195,7 +230,7 @@ export class MeshCoreLocationMap extends LitElement {
             ? html`<div class="cap pick">
                 ${this._picked
                   ? html`<b>New spot</b> ${this._picked[0].toFixed(5)}, ${this._picked[1].toFixed(5)}`
-                  : html`Drag the pin to where your radio is.`}
+                  : html`Click the map where your radio is.`}
                 <span class="pick-btns">
                   <button ?disabled=${!this._picked} @click=${this._usePicked}>Use this location</button>
                   <button @click=${() => { this._large = false; this._picked = null; }}>Cancel</button>
