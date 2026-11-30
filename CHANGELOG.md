@@ -2,6 +2,19 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.13
+
+Full release of the 0.4.13 betas (beta.1 to beta.15). Highlights:
+
+- **Rooms**: their own section in Chat, password login by flood with a saved password, access level, *Check for new posts*, room authors and duplicate posts merged.
+- **My radio redesign**: noise floor, SNR and RSSI tiles with graphs, radio activity, messages sent/received, message activity chart with periods and a link to Home Assistant History, Health (uptime, faults, contacts limit, firmware).
+- **Location**: map with click-to-place pin, the last manual location remembered on the server, GPS mode shows the radio's own fix.
+- **Nodes**: multi-type filter, *Heard within* with a custom date, *Clear stale nodes*.
+- **Export private key** (admins only).
+- New logo, side panel icon, Marketplace icon and README.
+
+See the beta entries below for full details.
+
 ## 0.4.13-beta.15
 
 - **Click to place your location.** In *Drop a pin on the map*, click anywhere on the large map and the pin moves there; then press *Use this location*.
