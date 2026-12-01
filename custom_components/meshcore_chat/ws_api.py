@@ -441,6 +441,11 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_regenerate_identity)
     websocket_api.async_register_command(hass, ws_import_identity)
     websocket_api.async_register_command(hass, ws_export_identity)
+    websocket_api.async_register_command(hass, ws_repeater_settings)
+    websocket_api.async_register_command(hass, ws_repeater_get)
+    websocket_api.async_register_command(hass, ws_repeater_set)
+    websocket_api.async_register_command(hass, ws_repeater_action)
+    websocket_api.async_register_command(hass, ws_repeater_users)
     websocket_api.async_register_command(hass, ws_set_location_source)
     websocket_api.async_register_command(hass, ws_add_contact)
     websocket_api.async_register_command(hass, ws_add_contact_manual)
@@ -4199,3 +4204,350 @@ async def ws_export_identity(hass, connection, msg):
         msg["id"],
         {"private_key": bytes(key).hex(), "public_key": str(getattr(coordinator, "pubkey", "") or "")},
     )
+
+
+# ─── Managed repeaters: settings over the mesh ─────────────────────────
+# One CLI command per setting; see repeater_settings.py for what is checked
+# against the firmware. Reads and writes are admin-only; the cache of what
+# was last read (with when) is shown to everyone.
+
+from . import repeater_settings as rs  # noqa: E402
+
+REPEATER_LOGIN_FRESH_S = 1800
+REPEATER_REPLY_TIMEOUT_S = 30
+_PREFIX12 = vol.All(str, vol.Match(r"^[0-9a-fA-F]{12}$"))
+
+
+class _MeshPaused(Exception):
+    """The core integration's message allowance is used up for now."""
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(seconds)
+        self.seconds = seconds
+
+
+async def _repeater_store(hass) -> tuple[Store, dict]:
+    bucket = hass.data.setdefault(DOMAIN, {})
+    cached = bucket.get("_repeater_settings")
+    if cached is None:
+        store = Store(hass, 1, "meshcore_chat.repeater_settings")
+        data = await store.async_load() or {}
+        cached = bucket["_repeater_settings"] = (store, data if isinstance(data, dict) else {})
+    return cached
+
+
+def _allowance(coordinator) -> dict | None:
+    """The core integration's message allowance, as best we can read it."""
+    budget = getattr(coordinator, "_rate_limiter", None)
+    if budget is None:
+        return None
+    try:
+        policy = str(getattr(budget, "policy", "legacy"))
+        bucket = budget._bucket("messages")  # noqa: SLF001 - read-only peek
+        tokens = bucket.get_tokens() if hasattr(bucket, "get_tokens") else getattr(bucket, "tokens", None)
+        cap = getattr(bucket, "capacity", None)
+        refill = getattr(bucket, "refill_rate", None)
+        per_hour = round(3600 / refill) if refill else None
+        return {"policy": policy, "available": int(tokens) if tokens is not None else None,
+                "capacity": cap, "per_hour": per_hour}
+    except Exception:  # noqa: BLE001 - internals of another integration
+        return None
+
+
+def _find_repeater(coordinator, prefix: str):
+    for rep in getattr(coordinator, "_tracked_repeaters", []) or []:
+        if str(rep.get("pubkey_prefix", "")).lower() == prefix.lower():
+            return rep
+    return None
+
+
+def _contact_for(coordinator, prefix: str):
+    api = coordinator.api
+    return api.contact_by_prefix(prefix) if _modern_parent(api) else api.mesh_core.get_contact_by_key_prefix(prefix)
+
+
+def _subscribe_replies(coordinator, prefix12: str, handler):
+    from meshcore.events import EventType
+    api = coordinator.api
+    filters = {"pubkey_prefix": prefix12}
+    if _modern_parent(api):
+        return api.subscribe(EventType.CONTACT_MSG_RECV, handler, attribute_filters=filters)
+    sub = api.mesh_core.subscribe(EventType.CONTACT_MSG_RECV, handler, attribute_filters=filters)
+    return getattr(sub, "unsubscribe", lambda: None)
+
+
+def _paused_seconds(ex: Exception) -> int | None:
+    m = re.search(r"try again in (\d+) seconds", str(ex))
+    return int(m.group(1)) if m else None
+
+
+async def _repeater_login(hass, connection, msg, coordinator, rep, contact, entry: dict) -> str | None:
+    """Log in with the saved password unless we did recently. Returns access."""
+    now = time.time()
+    if entry.get("access") and now - entry.get("login_at", 0) < REPEATER_LOGIN_FRESH_S:
+        return entry["access"]
+    password = rep.get("password")
+    if not password:
+        entry["access"] = "guest"
+        return "guest"
+    try:
+        result = await _parent_command(hass, connection, msg, coordinator, "send_login_sync", contact, password)
+    except HomeAssistantError as ex:
+        wait = _paused_seconds(ex)
+        if wait is not None:
+            raise _MeshPaused(wait) from ex
+        raise
+    access = _room_access(result)
+    if access is None:
+        raise HomeAssistantError("The repeater didn't confirm the login")
+    entry["access"] = "admin" if access == "admin" else "guest"
+    entry["login_at"] = now
+    return entry["access"]
+
+
+async def _repeater_cli(hass, connection, msg, coordinator, contact, prefix12: str, command: str, expect_reply: bool = True) -> str | None:
+    """Send one CLI command and wait for its reply."""
+    loop = asyncio.get_running_loop()
+    fut = loop.create_future()
+
+    def _on_reply(event) -> None:
+        if fut.done():
+            return
+        payload = getattr(event, "payload", None) or {}
+        text = payload.get("text") if isinstance(payload, dict) else None
+        if isinstance(text, str):
+            fut.set_result(text)
+
+    unsubscribe = _subscribe_replies(coordinator, prefix12, _on_reply) if expect_reply else (lambda: None)
+    try:
+        try:
+            result = await _parent_command(hass, connection, msg, coordinator, "send_cmd", contact, command)
+        except HomeAssistantError as ex:
+            wait = _paused_seconds(ex)
+            if wait is not None:
+                raise _MeshPaused(wait) from ex
+            raise
+        failure = _command_failure(result)
+        if failure:
+            raise HomeAssistantError(failure)
+        if not expect_reply:
+            return None
+        try:
+            return await asyncio.wait_for(fut, REPEATER_REPLY_TIMEOUT_S)
+        except TimeoutError as ex:
+            raise HomeAssistantError("no_reply") from ex
+    finally:
+        try:
+            unsubscribe()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def _repeater_context(hass, connection, msg, entry_id):
+    coordinator = _get_coordinator(hass, entry_id)
+    if not coordinator:
+        connection.send_error(msg["id"], "not_found", "No MeshCore coordinator found")
+        return None
+    prefix = msg["target_prefix"].lower()
+    rep = _find_repeater(coordinator, prefix)
+    if rep is None:
+        connection.send_error(msg["id"], "not_found", "That repeater isn't managed by the MeshCore integration")
+        return None
+    contact = _contact_for(coordinator, prefix)
+    if not contact:
+        connection.send_error(msg["id"], "not_found", "The repeater isn't in your radio's contacts")
+        return None
+    store, data = await _repeater_store(hass)
+    entry = data.setdefault(prefix, {"values": {}})
+    return coordinator, prefix, rep, contact, store, data, entry
+
+
+def _public_entry(entry: dict) -> dict:
+    return {"values": entry.get("values", {}), "access": entry.get("access"),
+            "users": entry.get("users"), "users_at": entry.get("users_at")}
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_settings",
+    vol.Optional("entry_id"): str,
+})
+@websocket_api.async_response
+async def ws_repeater_settings(hass, connection, msg):
+    """What was last read from each managed repeater, and the allowance."""
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    _store, data = await _repeater_store(hass)
+    connection.send_result(msg["id"], {
+        "repeaters": {k: _public_entry(v) for k, v in data.items() if isinstance(v, dict)},
+        "allowance": _allowance(coordinator) if coordinator else None,
+        "groups": rs.GROUPS,
+    })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_get",
+    vol.Optional("entry_id"): str,
+    vol.Required("target_prefix"): _PREFIX12,
+    vol.Required("key"): vol.In(list(rs.READ_COMMANDS)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_repeater_get(hass, connection, msg):
+    """Read one setting. Result: {value} | {paused: seconds} | {access: guest}."""
+    ctx = await _repeater_context(hass, connection, msg, msg.get("entry_id"))
+    if ctx is None:
+        return
+    coordinator, prefix, rep, contact, store, data, entry = ctx
+    key = msg["key"]
+    try:
+        access = await _repeater_login(hass, connection, msg, coordinator, rep, contact, entry)
+        if access != "admin":
+            await store.async_save(data)
+            connection.send_result(msg["id"], {"access": access, "allowance": _allowance(coordinator)})
+            return
+        reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, rs.READ_COMMANDS[key])
+        try:
+            value = rs.parse_reply(key, reply or "", now=time.time())
+        except rs.ReplyError as ex:
+            connection.send_result(msg["id"], {"error": str(ex)[:160], "allowance": _allowance(coordinator)})
+            return
+        entry.setdefault("values", {})[key] = {"v": value, "at": int(time.time())}
+        await store.async_save(data)
+        connection.send_result(msg["id"], {"value": value, "at": int(time.time()), "access": access,
+                                           "allowance": _allowance(coordinator)})
+    except _MeshPaused as ex:
+        connection.send_result(msg["id"], {"paused": ex.seconds, "allowance": _allowance(coordinator)})
+    except HomeAssistantError as ex:
+        if str(ex) == "no_reply":
+            entry.pop("login_at", None)  # log in again next time
+            connection.send_result(msg["id"], {"no_reply": True, "allowance": _allowance(coordinator)})
+            return
+        connection.send_error(msg["id"], "failed", str(ex))
+    except Exception as ex:  # noqa: BLE001
+        _ws_send_error_safe(connection, msg["id"], ex, handler="ws_repeater_get")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_set",
+    vol.Optional("entry_id"): str,
+    vol.Required("target_prefix"): _PREFIX12,
+    vol.Required("key"): vol.In(["radio", "tx", "repeat", "advert_interval", "flood_advert_interval",
+                                 "flood_max", "lat", "lon", "gps", "gps_advert"]),
+    vol.Required("value"): vol.Any(dict, str, int, float, bool),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_repeater_set(hass, connection, msg):
+    """Change one setting. Result: {ok, reply} | {paused} | {no_reply} | {access}."""
+    try:
+        commands = rs.write_commands(msg["key"], msg["value"])
+    except ValueError as ex:
+        connection.send_error(msg["id"], "invalid", str(ex))
+        return
+    ctx = await _repeater_context(hass, connection, msg, msg.get("entry_id"))
+    if ctx is None:
+        return
+    coordinator, prefix, rep, contact, store, data, entry = ctx
+    try:
+        access = await _repeater_login(hass, connection, msg, coordinator, rep, contact, entry)
+        if access != "admin":
+            connection.send_result(msg["id"], {"access": access})
+            return
+        reply = ""
+        for cmd in commands:
+            reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, cmd) or ""
+            if not rs.reply_ok(reply):
+                connection.send_result(msg["id"], {"ok": False, "reply": reply[:160]})
+                return
+        connection.send_result(msg["id"], {"ok": True, "reply": reply[:160], "allowance": _allowance(coordinator)})
+    except _MeshPaused as ex:
+        connection.send_result(msg["id"], {"paused": ex.seconds})
+    except HomeAssistantError as ex:
+        if str(ex) == "no_reply":
+            connection.send_result(msg["id"], {"no_reply": True})
+            return
+        connection.send_error(msg["id"], "failed", str(ex))
+    except Exception as ex:  # noqa: BLE001
+        _ws_send_error_safe(connection, msg["id"], ex, handler="ws_repeater_set")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_action",
+    vol.Optional("entry_id"): str,
+    vol.Required("target_prefix"): _PREFIX12,
+    vol.Required("action"): vol.In(list(rs.ACTIONS)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_repeater_action(hass, connection, msg):
+    """Flood advert, clock sync, find neighbours or reboot."""
+    ctx = await _repeater_context(hass, connection, msg, msg.get("entry_id"))
+    if ctx is None:
+        return
+    coordinator, prefix, rep, contact, store, data, entry = ctx
+    command, expect = rs.ACTIONS[msg["action"]]
+    try:
+        access = await _repeater_login(hass, connection, msg, coordinator, rep, contact, entry)
+        if access != "admin":
+            connection.send_result(msg["id"], {"access": access})
+            return
+        reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, command, expect_reply=expect)
+        if msg["action"] == "reboot":
+            entry.pop("login_at", None)
+        connection.send_result(msg["id"], {"ok": (not expect) or not rs.is_error_reply(reply or ""),
+                                           "reply": (reply or "")[:160], "allowance": _allowance(coordinator)})
+    except _MeshPaused as ex:
+        connection.send_result(msg["id"], {"paused": ex.seconds})
+    except HomeAssistantError as ex:
+        if str(ex) == "no_reply":
+            connection.send_result(msg["id"], {"no_reply": True})
+            return
+        connection.send_error(msg["id"], "failed", str(ex))
+    except Exception as ex:  # noqa: BLE001
+        _ws_send_error_safe(connection, msg["id"], ex, handler="ws_repeater_action")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_users",
+    vol.Optional("entry_id"): str,
+    vol.Required("target_prefix"): _PREFIX12,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_repeater_users(hass, connection, msg):
+    """Logged-in users (admin request, not a message)."""
+    ctx = await _repeater_context(hass, connection, msg, msg.get("entry_id"))
+    if ctx is None:
+        return
+    coordinator, prefix, rep, contact, store, data, entry = ctx
+    try:
+        access = await _repeater_login(hass, connection, msg, coordinator, rep, contact, entry)
+        if access != "admin":
+            await store.async_save(data)
+            connection.send_result(msg["id"], {"access": access})
+            return
+        result = await _parent_command(hass, connection, msg, coordinator, "req_acl_sync", contact)
+        payload = getattr(result, "payload", result)
+        rows = payload if isinstance(payload, list) else None
+        if rows is None and isinstance(payload, dict):
+            rows = _find_payload_value(payload, "acl_data")
+            if not isinstance(rows, list):
+                rows = next((v for v in payload.values() if isinstance(v, list)), None)
+        users = []
+        for row in rows or []:
+            if isinstance(row, dict) and row.get("key"):
+                perm = int(row.get("perm", 0)) & 3
+                users.append({"key": str(row["key"])[:12], "role": {3: "admin", 2: "read_write", 1: "read_only"}.get(perm, "guest")})
+        entry["users"] = users
+        entry["users_at"] = int(time.time())
+        await store.async_save(data)
+        connection.send_result(msg["id"], {"users": users, "at": entry["users_at"]})
+    except HomeAssistantError as ex:
+        wait = _paused_seconds(ex)
+        if wait is not None:
+            connection.send_result(msg["id"], {"paused": wait})
+            return
+        connection.send_error(msg["id"], "failed", str(ex))
+    except _MeshPaused as ex:
+        connection.send_result(msg["id"], {"paused": ex.seconds})
+    except Exception as ex:  # noqa: BLE001
+        _ws_send_error_safe(connection, msg["id"], ex, handler="ws_repeater_users")

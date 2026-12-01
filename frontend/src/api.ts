@@ -1111,3 +1111,48 @@ export async function getRadioLimits(hass: HomeAssistant, entryId?: string): Pro
     return null;
   }
 }
+
+// ─── Managed repeaters: settings over the mesh ─────────────────────────
+
+export type RepeaterKey = 'radio' | 'tx' | 'repeat' | 'advert_interval' | 'flood_advert_interval' | 'flood_max'
+  | 'lat' | 'lon' | 'gps' | 'gps_advert' | 'board' | 'power' | 'boot' | 'region' | 'owner' | 'clock';
+export type RepeaterGroup = 'radio' | 'location' | 'general' | 'clock';
+export interface MeshAllowance { policy: string; available: number | null; capacity: number | null; per_hour: number | null }
+export interface RepeaterCache {
+  values: Partial<Record<RepeaterKey, { v: any; at: number }>>;
+  access?: 'admin' | 'guest' | null;
+  users?: Array<{ key: string; role: string }> | null;
+  users_at?: number | null;
+}
+export interface RepeaterSettingsState {
+  repeaters: Record<string, RepeaterCache>;
+  allowance: MeshAllowance | null;
+  groups: Record<RepeaterGroup, RepeaterKey[]>;
+}
+/** One request's outcome: a value, a pause for the allowance, no reply, guest login, or an error reply. */
+export interface RepeaterReply {
+  value?: any; at?: number; paused?: number; no_reply?: boolean; access?: string; error?: string;
+  ok?: boolean; reply?: string; allowance?: MeshAllowance | null;
+  users?: Array<{ key: string; role: string }>;
+}
+
+function withEntry(msg: Record<string, unknown>, entryId?: string) {
+  if (entryId) msg.entry_id = entryId;
+  return msg;
+}
+
+export function getRepeaterSettings(hass: HomeAssistant, entryId?: string): Promise<RepeaterSettingsState> {
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_settings' }, entryId));
+}
+export function repeaterGet(hass: HomeAssistant, prefix: string, key: RepeaterKey, entryId?: string): Promise<RepeaterReply> {
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_get', target_prefix: prefix, key }, entryId));
+}
+export function repeaterSet(hass: HomeAssistant, prefix: string, key: RepeaterKey, value: unknown, entryId?: string): Promise<RepeaterReply> {
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_set', target_prefix: prefix, key, value }, entryId));
+}
+export function repeaterAction(hass: HomeAssistant, prefix: string, action: 'advert' | 'clock_sync' | 'discover' | 'reboot', entryId?: string): Promise<RepeaterReply> {
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_action', target_prefix: prefix, action }, entryId));
+}
+export function repeaterUsers(hass: HomeAssistant, prefix: string, entryId?: string): Promise<RepeaterReply> {
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_users', target_prefix: prefix }, entryId));
+}

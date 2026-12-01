@@ -2,6 +2,22 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.1
+
+**Repeaters tab redesign**
+- **Device strip** at the top: one small card per repeater (online dot, battery bar, last answered), problems first with a coloured edge. "⚠ N need attention" summary and an optional sortable **Overview** table on desktop.
+- **Same layout as My radio**: noise floor, SNR, RSSI, radio activity, sent and received tiles with graphs and the larger chart; message activity chart now includes **duplicates**. Graphs use the core integration's per-poll rate sensors and reload as soon as a new status arrives.
+- **Health**: uptime, send queue, faults (decoded as the three firmware flags, not a count), requests answered in 24 h, last answered, clock drift (estimated from adverts, or exact with *check*), firmware, and the status poll interval with a link to change it.
+- **Settings read over the mesh, on demand**: General, Location and Radio cards each have *read* with their message cost. Values are remembered on the server with their age. Nothing is read in the background.
+- **Edit → Review → Confirm** for radio settings (warns if the new radio settings won't match your companion, tick box, then *Save and reboot*), and for location (GPS or manual, share in adverts, drop a pin). Edit always reads the card fresh first. Limits match the firmware (local advert 60–240 min, flood advert 3–168 h, flood max ≤ 64).
+- **Message allowance**: reads pause instead of failing when the core integration's message allowance is used up, with a plain explanation of what it means.
+- **Guest logins**: shown clearly; settings, adverts, clock sync and commands are disabled with "Needs the admin password".
+- Clock sync is only offered when the repeater is slow (the firmware can't move a clock back). Neighbours card explains what is listed and has *Find neighbours*.
+
+**My radio**
+- Firmware row explains the update check (official releases, version number only) and shows "official X out".
+- "Error" → "Errors", "Radio faults since restart" → "Faults since restart", duplicate colour now purple everywhere, chart legend colours fixed.
+
 ## 0.4.13
 
 Full release of the 0.4.13 betas (beta.1 to beta.15). Highlights:

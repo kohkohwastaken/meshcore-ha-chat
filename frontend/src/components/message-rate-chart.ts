@@ -11,11 +11,13 @@ export interface RatePoint {
 // Errors = red); line style distinguishes route within a family
 // (Flood = solid, Direct = dashed).
 const SERIES: Array<{ key: string; label: string; color: string; dash: boolean }> = [
-  { key: 'sent_flood',  label: 'Sent · Flood',  color: 'var(--info, #2196f3)', dash: false },
-  { key: 'sent_direct', label: 'Sent · Direct', color: 'var(--info, #2196f3)', dash: true },
-  { key: 'recv_flood',  label: 'Recv · Flood',  color: 'var(--good, #4caf50)', dash: false },
-  { key: 'recv_direct', label: 'Recv · Direct', color: 'var(--good, #4caf50)', dash: true },
-  { key: 'errors',      label: 'Errors',        color: 'var(--bad, #f44336)',  dash: false },
+  // Fixed colours: Home Assistant themes can define --info/--good as greys.
+  { key: 'sent_flood',  label: 'Sent · Flood',  color: '#2196f3', dash: false },
+  { key: 'sent_direct', label: 'Sent · Direct', color: '#2196f3', dash: true },
+  { key: 'recv_flood',  label: 'Recv · Flood',  color: '#4caf50', dash: false },
+  { key: 'recv_direct', label: 'Recv · Direct', color: '#4caf50', dash: true },
+  { key: 'dups',        label: 'Duplicates',    color: '#7e57c2', dash: false },
+  { key: 'errors',      label: 'Errors',        color: '#f44336', dash: false },
 ];
 
 /** Geometry + scales shared by the renderer and the pointer hit-test. */
@@ -38,6 +40,11 @@ interface Geom {
  */
 @customElement('meshcore-message-rate-chart')
 export class MessageRateChart extends LitElement {
+  /** Only the series that have data (duplicates exist for repeaters only). */
+  private get _series() {
+    return SERIES.filter((s) => s.key !== 'dups' || this.data?.some((p) => typeof p.values.dups === 'number'));
+  }
+
   @property({ type: Array }) data: RatePoint[] = [];
   @property({ type: Number }) width = 700;
   @property({ type: Number }) height = 170;
@@ -123,7 +130,7 @@ export class MessageRateChart extends LitElement {
           ${this._hoverIndex != null ? this._renderTooltip() : nothing}
         </div>
         <div class="legend">
-          ${SERIES.map(
+          ${this._series.map(
             (s) => html`<div class="legend-item">
               <span class="legend-line ${s.dash ? 'dashed' : ''}"
                     style="border-top-color:${s.color}"></span>${s.label}
@@ -155,7 +162,7 @@ export class MessageRateChart extends LitElement {
 
     let maxV = 0;
     for (const p of this.data) {
-      for (const s of SERIES) {
+      for (const s of this._series) {
         const v = p.values[s.key];
         if (typeof v === 'number' && isFinite(v)) maxV = Math.max(maxV, v);
       }
@@ -230,7 +237,7 @@ export class MessageRateChart extends LitElement {
           fill="var(--secondary-text-color,#727272)">${this._timeLabel(ts, now)}</text>`,
     );
 
-    const lines = SERIES.map((s) => {
+    const lines = this._series.map((s) => {
       const pts = this.data
         .filter((p) => typeof p.values[s.key] === 'number' && isFinite(p.values[s.key]))
         .map((p) => `${xScale(p.timestamp).toFixed(1)},${yScale(p.values[s.key]).toFixed(1)}`);
@@ -249,7 +256,7 @@ export class MessageRateChart extends LitElement {
     if (this._hoverIndex != null && this._hoverIndex < this.data.length) {
       const hp = this.data[this._hoverIndex];
       const hx = xScale(hp.timestamp);
-      const dots = SERIES.map((s) => {
+      const dots = this._series.map((s) => {
         const v = hp.values[s.key];
         if (typeof v !== 'number' || !isFinite(v)) return svg``;
         return svg`<circle cx="${hx}" cy="${yScale(v)}" r="3" fill="${s.color}"
@@ -300,7 +307,7 @@ export class MessageRateChart extends LitElement {
     return html`
       <div class="tooltip" style="${style}">
         <div class="tt-head">${head} · msg/min</div>
-        ${SERIES.map(
+        ${this._series.map(
           (s) => html`<div class="tt-row">
             <span class="sw ${s.dash ? 'dashed' : ''}" style="border-top-color:${s.color}"></span>
             <span class="lbl">${s.label}</span>

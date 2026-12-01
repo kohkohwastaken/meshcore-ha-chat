@@ -3,7 +3,9 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { panelStyles } from '../styles';
 import type { HomeAssistant, PanelConfig, ManagedDevice, MeshCoreDevice, NeighborInfo, Contact } from '../types';
-import { getManagedDevices, executeRemote, getNeighbors, getContacts } from '../api';
+import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, type RepeaterSettingsState } from '../api';
+import '../components/repeater-view';
+import { repeaterIssues, issueLevel, ago as agoSecs } from '../utils/repeater';
 import '../components/sensor-tile';
 import '../components/node-summary';
 import '../components/snr-chart';
@@ -22,6 +24,11 @@ export class DevicesPage extends LitElement {
 
   /** Which managed device's page is open (null = the list). */
   @state() private _openPrefix: string | null = null;
+  @state() private _rep: RepeaterSettingsState | null = null;
+  @state() private _overview = false;
+  @state() private _sortKey: 'attn' | 'name' | 'bat' | 'last' = 'attn';
+  @state() private _sortDir = 1;
+  @state() private _findBusy = false;
   @state() private _loggingIn: string | null = null;
   @state() private _managedDevices: { repeaters: ManagedDevice[]; clients: ManagedDevice[] } = {
     repeaters: [],
@@ -108,8 +115,38 @@ export class DevicesPage extends LitElement {
     });
   }
 
+  static fleetStyles = css`
+    .fleet-card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px 14px; margin-bottom: 16px; }
+    .fleet-head { display: flex; align-items: center; gap: 10px; }
+    .fleet-count { font-size: 12.5px; color: var(--secondary-text-color); }
+    .strip { display: flex; gap: 8px; overflow-x: auto; margin-top: 10px; padding-bottom: 4px; }
+    .mc { flex: 0 0 auto; width: 168px; text-align: left; background: var(--secondary-background-color); border: 1px solid transparent; border-radius: 10px; padding: 8px 10px; cursor: pointer; color: var(--primary-text-color); font: inherit; display: flex; flex-direction: column; }
+    .mc:hover { border-color: var(--divider-color); }
+    .mc.on { border-color: var(--primary-color); }
+    .mc.warn { box-shadow: inset 3px 0 0 var(--warning-color, #ff9800); }
+    .mc.err { box-shadow: inset 3px 0 0 var(--error-color, #f44336); }
+    .mc-top { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mc-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
+    .mc-bat { height: 4px; border-radius: 2px; background: var(--divider-color); margin: 7px 0 5px; overflow: hidden; display: block; }
+    .mc-bat span { display: block; height: 100%; }
+    .mc-sub { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fleet-table { margin-top: 8px; overflow-x: auto; }
+    .fleet-table table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .fleet-table td, .fleet-table th { padding: 4px 6px; border-bottom: 1px solid var(--divider-color); text-align: left; }
+    .fleet-table th { color: var(--secondary-text-color); font-weight: 500; }
+    .fleet-table tr { cursor: pointer; }
+    .fleet-table tr.on { background: rgba(3,169,244,.08); }
+    .dim { color: var(--secondary-text-color); font-size: 11.5px; }
+    .link-btn { background: none; border: 0; color: var(--primary-color); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; }
+    @media (max-width: 700px) { .fleet-ov, .fleet-table { display: none; } }
+    .nb-card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 14px 18px; margin-top: 16px; }
+    .nb-head { display: flex; align-items: center; gap: 8px; }
+    .nb-note { font-size: 12.5px; color: var(--secondary-text-color); margin: 6px 0; }
+  `;
+
   static styles = [
     panelStyles,
+    DevicesPage.fleetStyles,
     css`
       :host {
         display: flex;
@@ -769,6 +806,12 @@ export class DevicesPage extends LitElement {
     super.connectedCallback();
     this._loadHiddenSensors();
     this._loadManagedDevices();
+    void this._loadRepeaterSettings();
+  }
+
+  private async _loadRepeaterSettings() {
+    if (!this.hass) return;
+    try { this._rep = await getRepeaterSettings(this.hass, this.config?.entry_id); } catch { /* older backend: settings cards stay empty */ }
   }
 
   disconnectedCallback() {
@@ -940,18 +983,73 @@ export class DevicesPage extends LitElement {
 
   // ─── Managed Device Sections ──────────────────────────────────────
 
+  private _fleetRows() {
+    const all = [
+      ...this._managedDevices.repeaters.map((d) => ({ d, type: 'repeater' as const })),
+      ...this._managedDevices.clients.map((d) => ({ d, type: 'client' as const })),
+    ];
+    return all.map(({ d, type }) => {
+      const { statusClass } = this._status(d);
+      const ents = this._getDeviceEntities(d, type);
+      const num = (sub: string) => {
+        const e = ents.find((x) => x.entity_id.includes(sub));
+        const v = e ? Number(this.hass?.states[e.entity_id]?.state) : NaN;
+        return Number.isFinite(v) ? v : null;
+      };
+      const battery = num('battery_percentage');
+      const faults = num('full_evts') ?? 0;
+      const online = statusClass === 'online' ? true : statusClass === 'offline' ? false : null;
+      const st = d.status_entity_id ? this.hass?.states[d.status_entity_id] : undefined;
+      const lastS = st?.attributes?.last_successful_request ? (Date.now() - Date.parse(String(st.attributes.last_successful_request))) / 1000 : null;
+      const issues = repeaterIssues({ online, battery, faults });
+      return { d, type, online, battery, lastS, issues, guest: this._rep?.repeaters?.[d.pubkey_prefix.slice(0, 12).toLowerCase()]?.access === 'guest' };
+    });
+  }
+
   private _renderOpenOrList() {
     const { repeaters, clients } = this._managedDevices;
-    if (repeaters.length + clients.length === 0) return nothing;
-    const rep = repeaters.find((d) => d.pubkey_prefix === this._openPrefix);
-    const cli = clients.find((d) => d.pubkey_prefix === this._openPrefix);
-    if (rep || cli) {
-      return html`
-        <button class="back-btn" @click=${() => { this._openPrefix = null; }}>‹ All devices</button>
-        ${this._renderDeviceSection((rep || cli)!, rep ? 'repeater' : 'client')}
-      `;
-    }
-    return this._renderDeviceList();
+    if (repeaters.length + clients.length === 0) return this._renderDeviceList();
+    const rows = this._fleetRows();
+    const key = {
+      attn: (o: typeof rows[0]) => -o.issues.length * 1000 + (o.battery ?? 100),
+      name: (o: typeof rows[0]) => o.d.name.toLowerCase(),
+      bat: (o: typeof rows[0]) => o.battery ?? 999,
+      last: (o: typeof rows[0]) => o.lastS ?? 1e12,
+    }[this._sortKey];
+    rows.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * this._sortDir; });
+    const sel = rows.find((o) => o.d.pubkey_prefix === this._openPrefix) ?? rows[0];
+    const bad = rows.filter((o) => o.issues.length);
+    const th = (k: typeof this._sortKey, l: string) => html`<th @click=${() => { if (this._sortKey === k) this._sortDir *= -1; else { this._sortKey = k; this._sortDir = 1; } }}
+      style="cursor:pointer;white-space:nowrap">${l}${this._sortKey === k ? (this._sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+    return html`
+      <div class="fleet-card">
+        <div class="fleet-head">
+          <span class="fleet-count">${rows.length} device${rows.length === 1 ? '' : 's'} · ${bad.length
+            ? html`<span style="color:var(--warning-color,#ff9800)">⚠ ${bad.length} need${bad.length === 1 ? 's' : ''} attention</span>`
+            : html`<span style="color:var(--success-color,#4caf50)">all OK</span>`}</span>
+          <span style="flex:1"></span>
+          <button class="link-btn fleet-ov" @click=${() => { this._overview = !this._overview; }}>${this._overview ? 'Hide overview ▴' : 'Overview ▾'}</button>
+          <button class="action-btn" title="Add or remove repeaters in the MeshCore integration" @click=${this._openManage}>＋</button>
+        </div>
+        <div class="strip">${rows.map((o) => {
+          const lvl = issueLevel(o.issues);
+          return html`<button class="mc ${o === sel ? 'on' : ''} ${lvl}" title=${o.issues.join(', ') || 'OK'} @click=${() => { this._openPrefix = o.d.pubkey_prefix; }}>
+            <span class="mc-top"><span class="mc-dot" style="background:${o.online === true ? 'var(--success-color,#4caf50)' : o.online === false ? 'var(--error-color,#f44336)' : 'var(--disabled-text-color,#888)'}"></span><b>${o.d.name}</b></span>
+            <span class="mc-bat"><span style="width:${Math.max(3, o.battery ?? 0)}%;background:${o.battery === null ? 'transparent' : o.battery < 20 ? 'var(--error-color,#f44336)' : o.battery < 40 ? 'var(--warning-color,#ff9800)' : 'var(--success-color,#4caf50)'}"></span></span>
+            <span class="mc-sub">${o.battery !== null ? `${Math.round(o.battery)}% · ` : ''}${o.online === false ? 'offline' : o.lastS !== null ? agoSecs(o.lastS) : o.type === 'client' ? 'client' : ''}${o.issues.length && o.online !== false ? html` · <span style="color:${lvl === 'err' ? 'var(--error-color,#f44336)' : 'var(--warning-color,#ff9800)'}">⚠ ${o.issues[0]}</span>` : nothing}${o.guest ? ' · guest' : ''}</span>
+          </button>`;
+        })}</div>
+        ${this._overview ? html`<div class="fleet-table"><table>
+          <thead><tr>${th('name', 'Device')}${th('bat', 'Battery')}${th('last', 'Last answered')}${th('attn', 'Status')}<th>Firmware</th></tr></thead>
+          <tbody>${rows.map((o) => html`<tr class=${o === sel ? 'on' : ''} @click=${() => { this._openPrefix = o.d.pubkey_prefix; }}>
+            <td><b>${o.d.name}</b>${o.type === 'client' ? html` <span class="dim">client</span>` : nothing}${o.guest ? html` <span class="dim">guest</span>` : nothing}</td>
+            <td>${o.battery !== null ? `${Math.round(o.battery)}%` : '—'}</td>
+            <td>${o.lastS !== null ? agoSecs(o.lastS) : '—'}</td>
+            <td>${o.issues.length ? o.issues.join(', ') : 'OK'}</td>
+            <td>${o.d.firmware_version?.match(/(\d+\.\d+(?:\.\d+)?)/)?.[1] ?? '—'}</td></tr>`)}</tbody></table></div>` : nothing}
+      </div>
+      ${sel ? this._renderDeviceSection(sel.d, sel.type) : nothing}
+    `;
   }
 
   private _status(device: ManagedDevice): { statusClass: 'online' | 'offline' | 'unknown'; statusLabel: string } {
@@ -1009,6 +1107,20 @@ export class DevicesPage extends LitElement {
         </button>
       </div>
     `;
+  }
+
+  private async _findNeighbours(device: ManagedDevice) {
+    if (!this.hass) return;
+    this._findBusy = true;
+    try {
+      const r = await repeaterAction(this.hass, device.pubkey_prefix.slice(0, 12), 'discover', this.config?.entry_id);
+      if (r.paused) this._showStatusMessage(`Your message allowance is used up. Try again in ${r.paused} s.`, 'error');
+      else if (r.no_reply) this._showStatusMessage(`${device.name} didn't answer`, 'error');
+      else if (r.access === 'guest') this._showStatusMessage('Finding neighbours needs the admin password', 'error');
+      else this._showStatusMessage('Nearby repeaters were asked to advert. New neighbours show after the next poll.', 'success');
+    } catch (e) {
+      this._showStatusMessage((e as { message?: string }).message || 'Failed', 'error');
+    } finally { this._findBusy = false; }
   }
 
   private _ago(ms: number): string {
@@ -1119,19 +1231,40 @@ export class DevicesPage extends LitElement {
       this._loadNeighbors(device);
     }
 
+    if (type === 'repeater') {
+      const p12 = device.pubkey_prefix.slice(0, 12).toLowerCase();
+      const cache = this._rep?.repeaters?.[p12] ?? { values: {} };
+      const guest = cache.access === 'guest';
+      return html`
+        <div class="device-section" @tile-context-menu=${(e: CustomEvent) => this._onTileContextMenu(e, deviceKey)}>
+          <meshcore-repeater-view .hass=${this.hass} .config=${this.config} .device=${device} .entities=${entities}
+            .contact=${contact} .cache=${cache} .allowance=${this._rep?.allowance ?? null} .hiddenCount=${hiddenCount}
+            @repeater-changed=${() => this._loadRepeaterSettings()}
+            @open-command=${() => this._openCommandDialog(device, false)}></meshcore-repeater-view>
+          <div class="nb-card">
+            <div class="nb-head"><b>Neighbours</b><span style="flex:1"></span>
+              <button class="action-btn" ?disabled=${guest || this._findBusy} title=${guest ? 'Needs the admin password' : 'Asks nearby repeaters to advert now. 1 message.'}
+                @click=${() => this._findNeighbours(device)}>${this._findBusy ? 'Asking…' : 'Find neighbours'}</button></div>
+            <p class="nb-note">Other repeaters ${device.name} hears directly, with the signal of their last advert. Companions and rooms aren't listed. As of the last status poll.</p>
+            ${showNeighbors ? this._renderInlineNeighbors(device, neighborState) : html`<p class="nb-note">Neighbours aren't collected for this repeater. Turn on
+              <b>Enable Neighbor Entities</b> for it in the MeshCore integration (Configure → Manage Monitored Devices → Edit). <button class="link-btn" @click=${this._openManage}>Open settings</button></p>`}
+          </div>
+        </div>`;
+    }
+
     return html`
       <div class="device-section" @tile-context-menu=${(e: CustomEvent) => this._onTileContextMenu(e, deviceKey)}>
         <div class="section-header">
           <div class="section-title">
             <div class="section-icon ${type}">
-              ${type === 'repeater'
+              ${(type as string) === 'repeater'
                 ? html`<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 5c-3.87 0-7 3.13-7 7h2c0-2.76 2.24-5 5-5s5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4C5.93 1 1 5.93 1 12h2c0-4.97 4.03-9 9-9s9 4.03 9 9h2c0-6.07-4.93-11-11-11zm0 8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>`
                 : html`<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg>`}
             </div>
             <div>
               <div class="device-name">${device.name}</div>
               <div class="device-meta">
-                <span>${type === 'repeater' ? 'Repeater' : 'Client'}</span>
+                <span>${(type as string) === 'repeater' ? 'Repeater' : 'Client'}</span>
                 ${device.firmware_version ? html`<span>Firmware: v${device.firmware_version.match(/(\d+\.\d+\.\d+)/)?.[1] ?? device.firmware_version}</span>` : nothing}
                 <span>Key: ${device.pubkey_prefix}</span>
                 ${hasLoc

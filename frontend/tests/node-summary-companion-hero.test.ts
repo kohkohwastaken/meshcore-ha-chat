@@ -142,8 +142,8 @@ describe('node-summary companion hero — Self Diagnostics ENABLED', () => {
     expect(text).toContain('SNR');
     expect(text).toContain('RSSI'); // Signal tile, titled RSSI for the companion
     expect(text).toContain('Radio activity');         // derived from airtime/uptime
-    expect(text).toContain('Messages Sent');
-    expect(text).toContain('Messages Received');
+    expect(text).toContain('Messages sent');
+    expect(text).toContain('Messages received');
     // The map moved to the Location settings card below the tiles.
     expect(heroHeads(el).some((t) => t.startsWith('Location'))).toBe(false);
     // Mesh nodes moved to the Settings-tab header; no longer a hero tile.
@@ -173,7 +173,7 @@ describe('node-summary companion hero — Self Diagnostics ENABLED', () => {
     expect(title).toContain('16.3% of reception attempts');
     // The count appears in the unified legend (node-summary's own shadow DOM).
     const legend = el.shadowRoot?.querySelector('.msg-legend');
-    expect(legend?.textContent).toContain('Error 638');
+    expect(legend?.textContent).toContain('Errors 638');
     // "Other" was removed from the composition legend.
     expect(legend?.textContent).not.toContain('Other');
   });
@@ -197,7 +197,7 @@ describe('node-summary companion hero — Self Diagnostics ENABLED', () => {
 
   it('summarises the radio fault flags in Health, since the last restart', () => {
     const health = el.shadowRoot?.querySelector('.health-grid')?.textContent ?? '';
-    expect(health).toContain('Radio faults since restart');
+    expect(health).toContain('Faults since restart');
     // err_pool_full is 'on'.
     expect(health).toContain('Message pool full');
   });
@@ -224,8 +224,8 @@ describe('node-summary companion hero — Self Diagnostics DISABLED (graceful de
     const text = el.shadowRoot?.textContent ?? '';
     expect(text).not.toContain('Radio activity');
     expect(text).not.toContain('Last message strength');
-    expect(text).not.toContain('Messages Sent');
-    expect(text).not.toContain('Messages Received');
+    expect(text).not.toContain('Messages sent');
+    expect(text).not.toContain('Messages received');
   });
 });
 

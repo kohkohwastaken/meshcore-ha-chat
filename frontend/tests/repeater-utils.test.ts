@@ -1,0 +1,29 @@
+import { describe, it, expect } from 'vitest';
+import { repeaterIssues, issueLevel, describeDrift, radioFormErrors, sameRadio, allowanceSummary, every } from '../src/utils/repeater';
+
+describe('repeater helpers', () => {
+  it('flags offline, low battery and faults, worst first', () => {
+    expect(repeaterIssues({ online: false, battery: 8, faults: 1 })).toEqual(['offline', 'battery low', 'fault']);
+    expect(issueLevel(['fault'])).toBe('warn');
+    expect(issueLevel(['battery low'])).toBe('err');
+    expect(repeaterIssues({ online: true, battery: null, faults: 0 })).toEqual([]);
+  });
+  it('describes clock drift to the minute', () => {
+    expect(describeDrift(-130, false)).toMatchObject({ text: 'about 2 min slow', slow: true });
+    expect(describeDrift(190, true).text).toBe('3 min fast');
+    expect(describeDrift(20, true).ok).toBe(true);
+  });
+  it('checks radio limits like the firmware', () => {
+    const ok = { freq: 869.618, bw: 62.5, sf: 8, cr: 8, tx: 22, repeat: true, advert_interval: 120, flood_advert_interval: 12, flood_max: 64 };
+    expect(radioFormErrors(ok)).toEqual([]);
+    expect(radioFormErrors({ ...ok, advert_interval: 30 })).toHaveLength(1);
+    expect(radioFormErrors({ ...ok, advert_interval: 0, flood_advert_interval: 0 })).toEqual([]);
+    expect(radioFormErrors({ ...ok, bw: 63, flood_max: 65 })).toHaveLength(2);
+    expect(sameRadio(ok, { freq: 869.618, bw: 62.5, sf: 9, cr: 8 })).toBe(false);
+  });
+  it('explains the allowance in plain words', () => {
+    expect(allowanceSummary({ policy: 'governed', available: 7, capacity: 10, per_hour: 60 })).toContain('1 a minute');
+    expect(allowanceSummary({ policy: 'legacy', available: 0, capacity: 20, per_hour: 30 })).toContain('1 every 2 min');
+    expect(every(7200)).toBe('every 2 h');
+  });
+});

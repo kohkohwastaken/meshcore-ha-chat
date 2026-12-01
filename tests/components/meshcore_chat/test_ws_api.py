@@ -4366,3 +4366,70 @@ async def test_ws_export_identity(hass: HomeAssistant, companion_entry: MockConf
         await _call_ws(ws_api.ws_export_identity, hass, conn, {"id": 2})
     assert not conn.results
     assert conn.errors[0][1] == "export_disabled"
+
+
+async def test_repeater_get_reads_one_setting_and_caches(hass: HomeAssistant, companion_entry: MockConfigEntry) -> None:
+    """Login once, send the CLI command, parse the reply, remember it."""
+    from types import SimpleNamespace
+    coordinator = MagicMock()
+    coordinator._tracked_repeaters = [{"pubkey_prefix": "a3f1aa000000", "password": "pw"}]
+    handlers = []
+    calls = []
+
+    async def fake_parent(_h, _c, _m, _coord, command, *args):
+        calls.append(command)
+        if command == "send_login_sync":
+            return SimpleNamespace(type="OK", payload={"acl_permissions": 3})
+        for h in handlers:
+            h(SimpleNamespace(payload={"text": "> 869.618,62.500,8,8"}))
+        return SimpleNamespace(type="OK", payload={"type": 0, "expected_ack": "00"})
+
+    def fake_sub(_coord, _prefix, handler):
+        handlers.append(handler)
+        return lambda: None
+
+    with patch.object(ws_api, "_get_coordinator", return_value=coordinator), \
+         patch.object(ws_api, "_contact_for", return_value={"public_key": "a3f1aa000000"}), \
+         patch.object(ws_api, "_parent_command", side_effect=fake_parent), \
+         patch.object(ws_api, "_subscribe_replies", side_effect=fake_sub):
+        conn = _Connection()
+        await _call_ws(ws_api.ws_repeater_get, hass, conn, {"id": 1, "target_prefix": "a3f1aa000000", "key": "radio"})
+        conn2 = _Connection()
+        await _call_ws(ws_api.ws_repeater_get, hass, conn2, {"id": 2, "target_prefix": "a3f1aa000000", "key": "radio"})
+    assert conn.results[0][1]["value"] == {"freq": 869.618, "bw": 62.5, "sf": 8, "cr": 8}
+    assert calls.count("send_login_sync") == 1  # logged in once, then reused
+    _store, data = await ws_api._repeater_store(hass)
+    assert data["a3f1aa000000"]["values"]["radio"]["v"]["sf"] == 8
+
+
+async def test_repeater_get_guest_and_paused(hass: HomeAssistant, companion_entry: MockConfigEntry) -> None:
+    """A guest login sends no command; a used-up allowance reports the wait."""
+    from types import SimpleNamespace
+    from homeassistant.exceptions import HomeAssistantError
+    coordinator = MagicMock()
+    coordinator._tracked_repeaters = [{"pubkey_prefix": "bbbbbb000000", "password": "pw"},
+                                      {"pubkey_prefix": "cccccc000000", "password": "pw"}]
+
+    async def guest(_h, _c, _m, _coord, command, *args):
+        assert command == "send_login_sync"
+        return SimpleNamespace(type="OK", payload={"acl_permissions": 0})
+
+    async def busy(_h, _c, _m, _coord, command, *args):
+        raise HomeAssistantError("Mesh traffic messages lane is empty; try again in 42 seconds")
+
+    with patch.object(ws_api, "_get_coordinator", return_value=coordinator), \
+         patch.object(ws_api, "_contact_for", return_value={"public_key": "x"}):
+        with patch.object(ws_api, "_parent_command", side_effect=guest):
+            conn = _Connection()
+            await _call_ws(ws_api.ws_repeater_get, hass, conn, {"id": 1, "target_prefix": "bbbbbb000000", "key": "tx"})
+        with patch.object(ws_api, "_parent_command", side_effect=busy):
+            conn2 = _Connection()
+            await _call_ws(ws_api.ws_repeater_get, hass, conn2, {"id": 2, "target_prefix": "cccccc000000", "key": "tx"})
+    assert conn.results[0][1]["access"] == "guest"
+    assert conn2.results[0][1]["paused"] == 42
+
+
+async def test_repeater_set_rejects_out_of_range(hass: HomeAssistant, companion_entry: MockConfigEntry) -> None:
+    conn = _Connection()
+    await _call_ws(ws_api.ws_repeater_set, hass, conn, {"id": 1, "target_prefix": "a3f1aa000000", "key": "flood_max", "value": 99})
+    assert conn.errors[0][1] == "invalid"

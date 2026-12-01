@@ -74,6 +74,8 @@ export class NodeSummary extends LitElement {
   @property({ type: Object }) device?: NodeSummaryDevice;
   @property({ type: Array }) entities: EntityInfo[] = [];
   @property({ type: Number }) hiddenCount = 0;
+  /** Extra Health rows from the page (e.g. a repeater's clock). */
+  @property({ attribute: false }) extraHealth: TemplateResult | null = null;
   /** Fallback location for nodes that don't expose lat/lon as sensor
    *  entities (typical for managed repeaters/clients — their location
    *  comes from the user's contact list via Contact.adv_lat/adv_lon).
@@ -120,6 +122,8 @@ export class NodeSummary extends LitElement {
     .s-ok, .s-rx { stroke: var(--success-color, #4caf50); }
     .s-tx { stroke: #2196f3; }
     .s-err { stroke: var(--error-color, #f44336); }
+    .s-dup { stroke: #7e57c2; }
+    .key.s-dup { color: #9575cd; }
     .s-snr { stroke: #9c6ade; }
     .key.s-snr { color: #9c6ade; }
     .key { font-weight: 500; }
@@ -364,6 +368,7 @@ export class NodeSummary extends LitElement {
     .hbadge.ok { background: rgba(76, 175, 80, 0.15); color: var(--success-color, #4caf50); }
     .hbadge.warn { background: rgba(255, 152, 0, 0.15); color: var(--warning-color, #ff9800); }
     .hbadge.info { background: rgba(3, 169, 244, 0.15); color: var(--primary-color, #03a9f4); }
+    .hbadge.bad { background: rgba(244, 67, 54, 0.15); color: var(--error-color, #f44336); }
 
     /* container-type lets the sensor grid's @container query react to this
        card's own width rather than the raw viewport. */
@@ -637,7 +642,7 @@ export class NodeSummary extends LitElement {
     }
     .dup-line-fill {
       height: 100%;
-      background: var(--warning, #ff9800);
+      background: #7e57c2;
     }
     /* Unified legend beneath the Messages Received bar stack. */
     .msg-legend {
@@ -663,7 +668,7 @@ export class NodeSummary extends LitElement {
     .msg-swatch.flood  { background: var(--info, #2196f3); }
     .msg-swatch.direct { background: var(--good, #4caf50); }
     .msg-swatch.error  { background: var(--bad, #f44336); }
-    .msg-swatch.dup    { background: var(--warning, #ff9800); }
+    .msg-swatch.dup    { background: #7e57c2; }
   `;
 
   // ─── Render ────────────────────────────────────────────────────────────
@@ -679,17 +684,19 @@ export class NodeSummary extends LitElement {
     const consumed = new Set<string>();
     const heroTiles = this._renderHeroTiles(consumed);
     const companion = this.device.type === 'companion';
-    const health = companion ? this._renderCompanionHealth(consumed) : nothing;
+    const charted = this._charted;
+    const health = companion ? this._renderCompanionHealth(consumed)
+      : this.device.type === 'repeater' ? this._renderRepeaterHealth(consumed) : nothing;
     const groups = this._buildGroups(consumed);
 
     return html`
-      <div class="hero-row ${companion ? 'three' : ''}">
+      <div class="hero-row ${charted ? 'three' : ''}">
         ${heroTiles}
       </div>
 
-      ${companion ? this._renderDetail() : nothing}
+      ${charted ? this._renderDetail() : nothing}
       ${companion ? this._renderDiagnosticsHint() : nothing}
-      ${companion ? this._renderCompanionActivityCard() : this._renderMessageActivityCard()}
+      ${charted ? this._renderCompanionActivityCard() : this._renderMessageActivityCard()}
       ${health}
 
       ${groups.length > 0
@@ -715,12 +722,15 @@ export class NodeSummary extends LitElement {
   updated(changed: Map<string, unknown>) {
     if (!this.hass || !this.device) return;
     if (!changed.has('hass') && !changed.has('device') && !changed.has('entities')) return;
-    if (this.device.type === 'companion') {
-      const key = this.entities.map((e) => e.entity_id).sort().join(',');
+    if (this._charted) {
+      const stampId = this.entities.find((e) => e.entity_id.includes('nb_recv'))?.entity_id;
+      const stamp = stampId ? (this.hass.states[stampId] as { last_updated?: string } | undefined)?.last_updated ?? '' : '';
+      // Reload the graphs as soon as a new status has arrived, not only every 5 minutes.
+      const key = this.entities.map((e) => e.entity_id).sort().join(',') + `|${stamp}`;
       if (key !== this._companionKey) {
         this._companionKey = key;
         void this._loadCompanionStats();
-        if (!this._limits) void getRadioLimits(this.hass, this.device.entry_id).then((l) => { this._limits = l; });
+        if (this.device.type === 'companion' && !this._limits) void getRadioLimits(this.hass, this.device.entry_id).then((l) => { this._limits = l; });
         if (!this._companionTimer) this._companionTimer = setInterval(() => void this._loadCompanionStats(), 300_000);
       }
       return;
@@ -743,8 +753,25 @@ export class NodeSummary extends LitElement {
     this._companionKey = null;
   }
 
-  /** The companion's statistics entities, by sensor key. */
+  /** Companions and repeaters get graphs; managed clients keep the plain tiles. */
+  private get _charted(): boolean {
+    return this.device?.type === 'companion' || this.device?.type === 'repeater';
+  }
+
+  /** A sibling sensor of a totals sensor (e.g. its _rate or _utilization), if Home Assistant has it. */
+  private _sibling(totalsId: string | undefined, key: string, suffix: string): string | undefined {
+    if (!totalsId || !this.hass) return undefined;
+    const i = totalsId.lastIndexOf(key);
+    if (i < 0) return undefined;
+    const cand = totalsId.slice(0, i) + key + suffix + totalsId.slice(i + key.length);
+    return this.hass.states[cand] ? cand : undefined;
+  }
+
+  /** The statistics entities behind the graphs, by key. Repeaters also get
+   *  the core integration's per-poll rate and utilisation sensors, which
+   *  suit a node polled every few hours better than running totals. */
   private _companionIds(): Record<string, string> {
+    if (this.device?.type === 'repeater') return this._repeaterIds();
     const out: Record<string, string> = {};
     for (const key of ['nb_sent', 'sent_flood', 'sent_direct', 'nb_recv', 'recv_flood', 'recv_direct', 'recv_errors',
       'tx_airtime', 'rx_airtime', 'noise_floor', 'last_rssi', 'last_snr', 'battery_percentage']) {
@@ -752,6 +779,27 @@ export class NodeSummary extends LitElement {
         && !x.entity_id.includes(`${key}_rate`) && !x.entity_id.includes(`${key}_util`));
       if (e) out[key] = e.entity_id;
     }
+    return out;
+  }
+
+  private _repeaterIds(): Record<string, string> {
+    const out: Record<string, string> = {};
+    const find = (key: string, not: string[] = []) => this.entities.find((x) => x.entity_id.startsWith('sensor.')
+      && x.entity_id.includes(key) && !x.entity_id.includes(`${key}_rate`) && !x.entity_id.includes(`${key}_util`)
+      && !not.some((n) => x.entity_id.includes(n)))?.entity_id;
+    for (const key of ['nb_sent', 'nb_recv', 'sent_flood', 'sent_direct', 'recv_flood', 'recv_direct', 'recv_errors',
+      'flood_dups', 'direct_dups', 'noise_floor', 'last_rssi', 'last_snr', 'battery_percentage', 'request_successes', 'request_failures']) {
+      const id = find(key);
+      if (id) out[key] = id;
+    }
+    for (const key of ['sent_flood', 'sent_direct', 'recv_flood', 'recv_direct', 'recv_errors', 'flood_dups', 'direct_dups']) {
+      const r = this._sibling(out[key], key, '_rate');
+      if (r) out[`${key}_rate`] = r;
+    }
+    const tx = this._findByMetric('tx_airtime_util')?.entity_id;
+    const rx = this._findByMetric('rx_airtime_util')?.entity_id;
+    if (tx) out.tx_util = tx;
+    if (rx) out.rx_util = rx;
     return out;
   }
 
@@ -793,8 +841,30 @@ export class NodeSummary extends LitElement {
   };
 
   /** Each line of a tile chart as [time, value] points, from the given statistics. */
+  private static readonly REPEATER_CHARTS: Record<string, { title: string; unit: string; zero?: boolean; lines: Array<{ key: string; how: 'mean' | 'rate' | 'pct'; label: string; cls: string }> }> = {
+    battery: NodeSummary.TILE_CHARTS.battery,
+    noise: NodeSummary.TILE_CHARTS.noise,
+    signal: NodeSummary.TILE_CHARTS.signal,
+    snr: NodeSummary.TILE_CHARTS.snr,
+    airtime: { title: 'Radio activity', unit: '% of time', zero: true, lines: [
+      { key: 'tx_util', how: 'mean', label: 'Transmitting', cls: 's-tx' },
+      { key: 'rx_util', how: 'mean', label: 'Receiving', cls: 's-rx' }] },
+    sent: { title: 'Messages sent', unit: 'msg/min', zero: true, lines: [
+      { key: 'sent_flood_rate', how: 'mean', label: 'Flood', cls: 's-tx' },
+      { key: 'sent_direct_rate', how: 'mean', label: 'Direct', cls: 's-rx' }] },
+    received: { title: 'Messages received', unit: 'msg/min', zero: true, lines: [
+      { key: 'recv_flood_rate', how: 'mean', label: 'Flood', cls: 's-tx' },
+      { key: 'recv_direct_rate', how: 'mean', label: 'Direct', cls: 's-rx' },
+      { key: 'flood_dups_rate', how: 'mean', label: 'Duplicates', cls: 's-dup' },
+      { key: 'recv_errors_rate', how: 'mean', label: 'Errors', cls: 's-err' }] },
+  };
+
+  private _charts(): Record<string, { title: string; unit: string; zero?: boolean; lines: Array<{ key: string; how: 'mean' | 'rate' | 'pct'; label: string; cls: string }> }> {
+    return this.device?.type === 'repeater' ? NodeSummary.REPEATER_CHARTS : NodeSummary.TILE_CHARTS;
+  }
+
   private _chartLines(chart: string, stats: StatSeries, hours: number) {
-    const def = NodeSummary.TILE_CHARTS[chart];
+    const def = this._charts()[chart];
     const ids = this._companionIds();
     const per = periodMinutes(statsPeriod(hours));
     return def.lines.filter((l) => ids[l.key]).map((l) => ({
@@ -823,13 +893,13 @@ export class NodeSummary extends LitElement {
 
   /** A tile's small graph of the last 24 h, with its range and unit labelled. */
   private _sparkline(chart: string) {
-    const def = NodeSummary.TILE_CHARTS[chart];
+    const def = this._charts()[chart];
     const lines = this._chartLines(chart, this._spark, 24).filter((l) => l.points.length > 1);
     if (!lines.length) return nothing;
     const all = lines.flatMap((l) => l.points.map((p) => p[1]));
     let min = Math.min(...all);
     let max = Math.max(...all);
-    if (def.lines[0].how !== 'mean') min = 0;
+    if (def.lines[0].how !== 'mean' || (def as { zero?: boolean }).zero) min = Math.min(0, min);
     if (max - min < 1e-9) max = min + 1;
     const t0 = Math.min(...lines.map((l) => l.points[0][0]));
     const t1 = Math.max(...lines.map((l) => l.points[l.points.length - 1][0]));
@@ -883,14 +953,14 @@ export class NodeSummary extends LitElement {
     this._detailRange = hours;
     if (!this.hass || !this._detail) return;
     const ids = this._companionIds();
-    const want = NodeSummary.TILE_CHARTS[this._detail].lines.map((l) => ids[l.key]).filter(Boolean);
+    const want = this._charts()[this._detail].lines.map((l) => ids[l.key]).filter(Boolean);
     this._detailStats = hours === 24 ? this._spark : await fetchStats(this.hass, want, hours);
   }
 
   private _renderDetail() {
     if (!this._detail) return nothing;
     const chart = this._detail;
-    const def = NodeSummary.TILE_CHARTS[chart];
+    const def = this._charts()[chart];
     const hours = this._detailRange;
     const lines = this._chartLines(chart, this._detailStats, hours);
     const pts = lines.flatMap((l) => l.points);
@@ -899,7 +969,7 @@ export class NodeSummary extends LitElement {
     if (pts.length > 1) {
       let min = Math.min(...pts.map((p) => p[1]));
       let max = Math.max(...pts.map((p) => p[1]));
-      if (def.lines[0].how !== 'mean') min = 0;
+      if (def.lines[0].how !== 'mean' || (def as { zero?: boolean }).zero) min = Math.min(0, min);
       if (max - min < 1e-9) max = min + 1;
       const t1 = Date.now();
       const t0 = t1 - hours * 3600_000;
@@ -948,6 +1018,18 @@ export class NodeSummary extends LitElement {
   /** Activity chart data from the totals' per-period change, as messages per minute. */
   private _companionRatePoints(): RatePoint[] {
     const ids = this._companionIds();
+    if (this.device?.type === 'repeater') {
+      const map: Array<[string, string]> = [['sent_flood', 'sent_flood_rate'], ['sent_direct', 'sent_direct_rate'],
+        ['recv_flood', 'recv_flood_rate'], ['recv_direct', 'recv_direct_rate'], ['dups', 'flood_dups_rate'], ['errors', 'recv_errors_rate']];
+      const byTs: Record<number, Record<string, number>> = {};
+      for (const [seriesKey, key] of map) {
+        for (const p of this._rangeStats[ids[key]] || []) {
+          if (typeof p.mean !== 'number') continue;
+          (byTs[p.start] ??= {})[seriesKey] = Math.max(0, p.mean);
+        }
+      }
+      return Object.entries(byTs).map(([ts, values]) => ({ timestamp: Number(ts), values })).sort((a, b) => a.timestamp - b.timestamp);
+    }
     const per = periodMinutes(statsPeriod(this._range));
     const map: Array<[string, string]> = [['sent_flood', 'sent_flood'], ['sent_direct', 'sent_direct'],
       ['recv_flood', 'recv_flood'], ['recv_direct', 'recv_direct'], ['errors', 'recv_errors']];
@@ -966,7 +1048,7 @@ export class NodeSummary extends LitElement {
     if (!ids.nb_sent && !ids.nb_recv) return nothing;
     const data = this._companionRatePoints();
     const ranges: Array<[string, number]> = [['6 h', 6], ['24 h', 24], ['48 h', 48], ['7 d', 168], ['30 d', 720]];
-    const rawIds = ['nb_sent', 'nb_recv', 'recv_errors', 'tx_airtime', 'rx_airtime'].map((k) => ids[k]).filter(Boolean);
+    const rawIds = ['nb_sent', 'nb_recv', 'recv_errors', 'tx_airtime', 'rx_airtime', 'flood_dups'].map((k) => ids[k]).filter(Boolean);
     return html`
       <div class="subsection-label activity-head">
         <span>Message activity</span>
@@ -1008,7 +1090,7 @@ export class NodeSummary extends LitElement {
       const names: Record<string, string> = { pool_full: 'Message pool full', cad_timeout: 'Channel-check timeout', rx_timeout: 'Receive timeout' };
       const on = faults.filter((f) => this.hass?.states[f.entity_id]?.state === 'on');
       rows.push(html`<div class="health-row" title="Each stays set until the radio restarts"
-        @click=${() => this._fireMoreInfo((on[0] ?? faults[0]).entity_id)}><span class="hk">Radio faults since restart</span>
+        @click=${() => this._fireMoreInfo((on[0] ?? faults[0]).entity_id)}><span class="hk">Faults since restart</span>
         <span class="hv">${on.length
           ? html`<span class="hbadge warn">${on.map((f) => Object.entries(names).find(([k]) => f.entity_id.includes(`err_${k}`))?.[1] ?? f.label).join(', ')}</span>`
           : html`<span class="hbadge ok">None</span>`}</span></div>`);
@@ -1025,14 +1107,66 @@ export class NodeSummary extends LitElement {
         <span class="hk">Discovered nodes</span><span class="hv">${lim.discovered.toLocaleString()}${lim.discovered_limit
           ? ` / ${lim.discovered_limit.toLocaleString()}` : html` <span class="hbadge info">no limit set</span>`}</span></div>`);
     }
+    rows.push(html`${this._renderFirmwareRow()}`);
+    if (!rows.length) return nothing;
+    return html`<div class="subsection-label">Health</div><div class="health-grid">${rows}</div>`;
+  }
+
+  /** Firmware, with the newest official release when Home Assistant knows one. */
+  private _renderFirmwareRow() {
     const fw = this._firmwareEntity();
-    if (fw) {
-      const st = this.hass?.states[fw];
-      const latest = st?.attributes?.latest_version as string | undefined;
-      const installed = st?.attributes?.installed_version as string | undefined;
-      rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(fw)}><span class="hk">Firmware</span>
-        <span class="hv">${installed ?? '—'}${st?.state === 'on' && latest ? html` <span class="hbadge info">${latest} available</span>` : nothing}</span></div>`);
+    const st = fw ? this.hass?.states[fw] : undefined;
+    const installed = (st?.attributes?.installed_version as string | undefined)
+      ?? (this.device as { firmware_version?: string } | undefined)?.firmware_version?.match(/(\d+\.\d+(?:\.\d+)?)/)?.[1];
+    if (!installed && !fw) return nothing;
+    const latest = st?.attributes?.latest_version as string | undefined;
+    const tip = 'Home Assistant checks the official MeshCore releases on GitHub every 12 hours and compares only the version '
+      + 'number. A custom or forked build may show an update that doesn\'t apply to it. Click the badge to read the release '
+      + 'notes or skip that version.';
+    return html`<div class="health-row" @click=${() => fw && this._fireMoreInfo(fw)}><span class="hk">Firmware${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: tip })}</span>
+      <span class="hv">${installed ?? '—'}${st?.state === 'on' && latest
+        ? html` <span class="hbadge info" title="Open the update to read the notes or skip it">official ${latest} out</span>` : nothing}</span></div>`;
+  }
+
+  /** Uptime, queue, faults, how reliably it answers, clock, firmware and poll interval. */
+  private _renderRepeaterHealth(consumed: Set<string>) {
+    const rows: TemplateResult[] = [];
+    const uptime = this._findByMetric('uptime_hours');
+    if (uptime) {
+      consumed.add(uptime.entity_id);
+      const min = this._readUptimeMinutes(uptime);
+      const d = Math.floor(min / 1440);
+      const h = Math.floor((min % 1440) / 60);
+      rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(uptime.entity_id)}><span class="hk">Uptime</span>
+        <span class="hv">${Number.isFinite(min) ? (d ? `${d} d ${h} h` : `${h} h ${Math.floor(min % 60)} min`) : '—'}</span></div>`);
     }
+    const queue = this._findEntityIdMatching('tx_queue_len');
+    if (queue) {
+      consumed.add(queue.entity_id);
+      rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(queue.entity_id)}><span class="hk">Send queue</span>
+        <span class="hv">${this._formatNumber(this._readNumber(queue.entity_id), 0)}</span></div>`);
+    }
+    const flags = this._findEntityIdMatching('full_evts');
+    if (flags) {
+      consumed.add(flags.entity_id);
+      const v = this._readNumber(flags.entity_id);
+      const names = Number.isFinite(v) ? [[1, 'Queue full'], [2, 'Channel-busy timeout'], [4, 'Receive start timeout']]
+        .filter(([bit]) => (v as number) & (bit as number)).map(([, n]) => n as string) : [];
+      rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(flags.entity_id)}>
+        <span class="hk">Faults since restart${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Three flags the radio sets when something goes wrong: queue full, channel-busy timeout and receive start timeout. They stay set until it restarts.' })}</span>
+        <span class="hv">${names.length ? names.map((n) => html`<span class="hbadge warn">${n}</span> `) : html`<span class="hbadge ok">None</span>`}</span></div>`);
+    }
+    const ids = this._companionIds();
+    const ok = (this._spark[ids.request_successes] || []).reduce((a, p) => a + Math.max(0, p.change ?? 0), 0);
+    const bad = (this._spark[ids.request_failures] || []).reduce((a, p) => a + Math.max(0, p.change ?? 0), 0);
+    if (ids.request_successes && ok + bad > 0) {
+      const pct = Math.round((ok / (ok + bad)) * 100);
+      rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(ids.request_successes)}>
+        <span class="hk">Requests answered, 24 h${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Every request Home Assistant sent it: status, telemetry, neighbours and logins.' })}</span>
+        <span class="hv">${ok} / ${ok + bad} <span class="hbadge ${pct > 90 ? 'ok' : pct > 70 ? 'warn' : 'bad'}">${pct}%</span></span></div>`);
+    }
+    if (this.extraHealth) rows.push(this.extraHealth);
+    rows.push(html`${this._renderFirmwareRow()}`);
     if (!rows.length) return nothing;
     return html`<div class="subsection-label">Health</div><div class="health-grid">${rows}</div>`;
   }
@@ -1125,13 +1259,21 @@ export class NodeSummary extends LitElement {
   // stat in the card header (devices-page) rather than a hero tile, so it is
   // not rendered here. The companion keeps its Location hero tile.
   private _renderRepeaterHero(consumed: Set<string>) {
+    // Same layout as My radio. Battery is a badge in the card header, and
+    // requests answered moved to Health.
+    const battery = this._findByMetric('battery_pct');
+    if (battery) consumed.add(battery.entity_id);
+    for (const k of ['request_succ', 'request_fail']) {
+      const e = this._findEntityIdMatching(k);
+      if (e) consumed.add(e.entity_id);
+    }
     return html`
-      ${this._renderBatteryTile()}
+      ${this._renderNoiseTile(consumed)}
+      ${this._renderSnrTile(consumed)}
       ${this._renderSignalTile()}
       ${this._renderRadioActivityTile()}
       ${this._renderMessagesSentTile(consumed)}
       ${this._renderMessagesReceivedTile(consumed)}
-      ${this._renderRequestsTile(consumed)}
     `;
   }
 
@@ -1255,9 +1397,9 @@ export class NodeSummary extends LitElement {
     const ev = evaluateSensor('rssi', rssiVal);
 
     return html`
-      <div class="hero-tile" @click=${() => (this.device?.type === 'companion' ? this._openChart('signal') : this._fireMoreInfo(rssi.entity_id))}>
+      <div class="hero-tile" @click=${() => (this._charted ? this._openChart('signal') : this._fireMoreInfo(rssi.entity_id))}>
         <div class="hero-tile-head">
-          <span>${this.device?.type === 'companion' ? 'RSSI' : 'Last message strength'}${this._renderInfoTip(ev)}</span>
+          <span>${this._charted ? 'RSSI' : 'Last message strength'}${this._renderInfoTip(ev)}</span>
           <span class="status-dot ${ev.band}"></span>
         </div>
         <div class="hero-tile-value">
@@ -1275,7 +1417,7 @@ export class NodeSummary extends LitElement {
           .max=${-30}
           .band=${ev.band}>
         </meshcore-stat-bar>
-        ${this.device?.type === 'companion' ? this._sparkline('signal') : nothing}
+        ${this._charted ? this._sparkline('signal') : nothing}
       </div>
     `;
   }
@@ -1314,11 +1456,21 @@ export class NodeSummary extends LitElement {
       if (rx) this._fireMoreInfo(rx.entity_id);
     };
 
-    const totalUsed = txN + rxN;
+    // Show the last 24 h average when Home Assistant has it; the sensors
+    // themselves only cover the time since the previous status poll.
+    const avg = (id?: string) => {
+      const pts = (id && this._spark[id]) || [];
+      const vals = pts.map((p) => p.mean).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+      return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    };
+    const tx24 = avg(tx?.entity_id), rx24 = avg(rx?.entity_id);
+    const have24 = tx24 !== null || rx24 !== null;
+    const totalUsed = have24 ? (tx24 ?? 0) + (rx24 ?? 0) : txN + rxN;
+    const windowLabel = have24 ? 'last 24 h' : 'since last poll';
 
     return html`
       <div class="hero-tile"
-           @click=${() => tx && this._fireMoreInfo(tx.entity_id)}>
+           @click=${() => (this._charted ? this._openChart('airtime') : tx && this._fireMoreInfo(tx.entity_id))}>
         <div class="hero-tile-head">
           <span>Radio activity${this._renderInfoTip({
             band: dotBand,
@@ -1332,7 +1484,7 @@ export class NodeSummary extends LitElement {
         </div>
         <div class="hero-tile-value">
           <span class="primary">${totalUsed.toFixed(1)}<span class="unit">%</span></span>
-          <span class="secondary">busy · ${window}</span>
+          <span class="secondary">busy · ${windowLabel}</span>
         </div>
         <div class="ra-bar-wrap">
           <meshcore-stacked-bar
@@ -1360,6 +1512,7 @@ export class NodeSummary extends LitElement {
             </span>
           </div>
         </div>
+        ${this._charted ? this._sparkline('airtime') : nothing}
       </div>
     `;
   }
@@ -1382,9 +1535,9 @@ export class NodeSummary extends LitElement {
     if (sentDirect) consumed.add(sentDirect.entity_id);
 
     return html`
-      <div class="hero-tile" @click=${() => (this.device?.type === 'companion' ? this._openChart('sent') : this._fireMoreInfo(nbSent.entity_id))}>
+      <div class="hero-tile" @click=${() => (this._charted ? this._openChart('sent') : this._fireMoreInfo(nbSent.entity_id))}>
         <div class="hero-tile-head">
-          <span>Messages Sent${this._renderInfoTip({
+          <span>Messages sent${this._renderInfoTip({
             band: 'info',
             fillPct: 0,
             tooltip:
@@ -1401,7 +1554,7 @@ export class NodeSummary extends LitElement {
           .segments=${segs}
           .legend=${'inline'}>
         </meshcore-stacked-bar>
-        ${this.device?.type === 'companion' ? this._sparkline('sent') : nothing}
+        ${this._charted ? this._sparkline('sent') : nothing}
       </div>
     `;
   }
@@ -1453,9 +1606,9 @@ export class NodeSummary extends LitElement {
     if (recvErrorsInfo) consumed.add(recvErrorsInfo.entity_id);
 
     return html`
-      <div class="hero-tile" @click=${() => (this.device?.type === 'companion' ? this._openChart('received') : this._fireMoreInfo(nbRecv.entity_id))}>
+      <div class="hero-tile" @click=${() => (this._charted ? this._openChart('received') : this._fireMoreInfo(nbRecv.entity_id))}>
         <div class="hero-tile-head">
-          <span>Messages Received${this._renderInfoTip({
+          <span>Messages received${this._renderInfoTip({
             band: 'info',
             fillPct: 0,
             tooltip:
@@ -1465,7 +1618,7 @@ export class NodeSummary extends LitElement {
               'Each bar below is a percentage of its own total:\n' +
               '• Red = receive errors (CRC failures), as a share of all ' +
               'reception attempts (received + errors) — i.e. the error rate.\n' +
-              '• Amber = duplicate receptions, as a share of received ' +
+              '• Purple = duplicate receptions, as a share of received ' +
               'messages (duplicates are a subset of received).\n\n' +
               'Both are context only, not banded — in a flooding mesh every ' +
               'active neighbour retransmits the same flood once, so a high ' +
@@ -1497,13 +1650,13 @@ export class NodeSummary extends LitElement {
           <span><span class="msg-swatch flood"></span>Flood ${flood}</span>
           <span><span class="msg-swatch direct"></span>Direct ${direct}</span>
           ${recvErrorsN > 0
-            ? html`<span><span class="msg-swatch error"></span>Error ${recvErrorsN}</span>`
+            ? html`<span><span class="msg-swatch error"></span>Errors ${recvErrorsN}</span>`
             : nothing}
           ${totalDups > 0
-            ? html`<span><span class="msg-swatch dup"></span>Dup ${totalDups}</span>`
+            ? html`<span><span class="msg-swatch dup"></span>Duplicates ${totalDups} (${dupRatio.toFixed(0)}%)</span>`
             : nothing}
         </div>
-        ${this.device?.type === 'companion' ? this._sparkline('received') : nothing}
+        ${this._charted ? this._sparkline('received') : nothing}
       </div>
     `;
   }
