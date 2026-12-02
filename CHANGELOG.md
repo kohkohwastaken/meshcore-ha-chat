@@ -2,6 +2,19 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14
+
+Full release of the 0.4.14 betas (beta.1 to beta.11). Highlights:
+
+- **Repeaters tab redesign**: summary bar with "N need attention" and an expandable, sortable list; the same tiles, graphs and message activity (with duplicates) as Companion; Health with fault flags, requests answered, clock drift, firmware and status poll.
+- **Repeater settings over the mesh, on demand**: General, Location and Radio cards read when you ask and remembered with their age; Edit reads fresh, then Review → Confirm (radio changes warn when they won't match your companion). Regions and default scope are readable and editable.
+- **Message allowance aware**: reads pause instead of failing, with a plain explanation; guest logins clearly limited.
+- **Repeater ⚙ settings**: rename, admin and guest passwords, private key import (export explained: USB only), clear stats, reboot, OTA.
+- **Companion** (was "My radio"): firmware update explanation, label fixes.
+- Works with MeshCore integration 3.0.6 (new allowance sizes, room post authors).
+
+See the beta entries below for full details.
+
 ## 0.4.14-beta.11
 
 **Repeater settings (⚙ next to Online)**, admins only, one message each:
