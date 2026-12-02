@@ -2,6 +2,21 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.6
+
+**Spam filter: nested rules, a clearer Mark as spam, and a home in Settings.**
+- **Rules are now And/Or groups, like D365's filters.** Every group has its own **And / Or** switch and can hold filters and more groups, up to 4 levels deep (children of children). E.g. *"wadamesh.com" OR (("trademark" OR "Kirby") AND (name is X OR name is Y))*.
+- **Rearranging:** drag a filter or group by its ⠿ handle, or use **⋯ → Move to** (works on phones). Tick filters and use **Group as And / Or** to wrap them in a new group. A group's ⋯ has **Ungroup**, which keeps its filters. Each filter and group shows how many recent messages it catches; long groups fold after 5.
+- **Mark as spam asks where first:**
+  - **A new rule** → name it (optional; blank becomes **Rule 1**, **Rule 2**…) → what to block → where it applies → Create.
+  - **An existing rule** → pick it (searchable) → what to block → the rule opens in the editor with the new filter highlighted, so you can move or group it before saving.
+  - It also tells you if that exact filter is already in a rule.
+- **Settings tab → Spam filter**: the mode, every rule with an on/off switch and Edit, **+ New rule**, and the full window (search, duplicate, delete, test a message, blocked messages).
+- **Rule names are unique** (ignoring capitals).
+- The editor's preview now shows what your change adds or un-hides.
+- **Fix:** ⋯ menus could open off the edge of the window.
+- **Upgrade:** existing rules are converted automatically and block exactly the same messages. E.g. 20 one-message boxes become one Or group with 20 filters.
+
 ## 0.4.15-beta.5
 
 - **Fix:** Mark as spam → *Add to* an existing rule failed with "A rule needs at least one condition" once the rule had 20 OR groups. A rule can now hold 200, and the error says what's actually wrong. Rules that are full show "(full)" and can't be picked.

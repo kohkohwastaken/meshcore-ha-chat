@@ -1,4 +1,5 @@
 import { LitElement, html, css } from 'lit';
+import { spamChatsFrom } from './utils/spam-filter';
 import { LOGO_VIEWBOX, logoContent } from './components/logo';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant, PanelConfig, Contact, Channel, MeshCoreDevice } from './types';
@@ -1008,7 +1009,7 @@ export class MeshCorePanel extends LitElement {
             @node-action=${this._handleNodeAction}
             @device-renamed=${this._onDeviceRenamed}></meshcore-settings-page>`;
       case 'settings':
-        return html`<meshcore-preferences-page></meshcore-preferences-page>`;
+        return html`<meshcore-preferences-page .hass=${this.hass} .chats=${spamChatsFrom([...this._channels, ...this._contacts.filter(c => c.added_to_node)] as unknown as Array<Record<string, unknown>>)}></meshcore-preferences-page>`;
     }
   }
 

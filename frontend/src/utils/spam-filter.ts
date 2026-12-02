@@ -1,22 +1,31 @@
 /**
  * Spam filter matching. One shared mode and rule set (see spam_filter.py).
- * A rule blocks a message if ANY of its groups match; a group matches if
- * ALL of its conditions match. Blocked messages are only hidden, never deleted.
+ * A rule has a root group; a group is And/Or over rows (conditions) and
+ * nested groups, up to MAX_DEPTH levels. Blocked messages are only hidden.
  */
 
 export type SpamMode = 'off' | 'line' | 'hidden';
 export type CondType = 'phrase' | 'regex' | 'name' | 'key';
 export type ChatKind = 'channel' | 'room' | 'dm';
 
-export interface SpamCond { type: CondType; value: string; match: 'contains' | 'word'; not: boolean }
+export interface SpamCond { kind?: 'row'; id?: number; type: CondType; value: string; match: 'contains' | 'word'; not: boolean }
+export interface SpamGroup { kind: 'group'; id?: number; op: 'and' | 'or'; children: SpamNode[] }
+export type SpamNode = (SpamCond & { kind: 'row' }) | SpamGroup;
+export const MAX_DEPTH = 4;
 export interface ScopeChat { id: string; kind: ChatKind; name: string }
 export interface SpamScope { all: boolean; kinds?: ChatKind[]; chats?: ScopeChat[] }
-export interface SpamRule { id: number; on: boolean; name: string; groups: SpamCond[][]; scope: SpamScope }
+export interface SpamRule { id: number; on: boolean; name: string; root: SpamGroup; scope: SpamScope }
 export interface SpamSettings { mode: SpamMode; rules: SpamRule[]; allowed: string[]; next_id: number; rev: number }
 
 /** What a rule is checked against. */
 export interface SpamTarget { id?: string; chatId: string; kind: ChatKind; text: string; sender: string; key?: string; outgoing?: boolean }
 export interface SpamHit { rule: SpamRule; conds: SpamCond[] }
+
+/** Fired on window after any save, so every open view picks up the change. */
+export const SPAM_CHANGED = 'meshcore-spam-changed';
+export function announceSpam(s: SpamSettings): void {
+  window.dispatchEvent(new CustomEvent(SPAM_CHANGED, { detail: s }));
+}
 
 export const EMPTY_SPAM: SpamSettings = { mode: 'off', rules: [], allowed: [], next_id: 1, rev: 0 };
 
@@ -27,9 +36,20 @@ export const KIND_LABELS: Record<ChatKind, [string, string]> = {
   channel: ['Channels', 'All channels'], room: ['Rooms', 'All rooms'], dm: ['DMs', 'All DMs'],
 };
 
-export function newCond(type: CondType = 'phrase', value = ''): SpamCond {
-  return { type, value, match: 'contains', not: false };
+let nodeSeq = 1;
+/** Client-side ids for editing (the server ignores them). */
+export function withIds<T extends SpamNode>(n: T): T {
+  n.id = nodeSeq++;
+  if (n.kind === 'group') n.children.forEach(withIds);
+  return n;
 }
+export function newCond(type: CondType = 'phrase', value = ''): SpamCond & { kind: 'row' } {
+  return { kind: 'row', id: nodeSeq++, type, value, match: 'contains', not: false };
+}
+export function newGroup(op: 'and' | 'or', children: SpamNode[] = []): SpamGroup {
+  return { kind: 'group', id: nodeSeq++, op, children };
+}
+export const rowsOf = (n: SpamNode): SpamCond[] => (n.kind === 'group' ? n.children.flatMap(rowsOf) : [n]);
 
 const regexCache = new Map<string, RegExp | null>();
 function compile(src: string, flags = 'i'): RegExp | null {
@@ -73,14 +93,26 @@ export function inScope(s: SpamScope, t: SpamTarget): boolean {
   return !!s.chats?.some((c) => c.id === t.chatId && c.kind === t.kind);
 }
 
-/** The conditions of the first group that matches, or null. Ignores `on`. */
+/** null = nothing usable in this node; otherwise whether it matches. */
+export function nodeHit(n: SpamNode, t: SpamTarget): boolean | null {
+  if (n.kind !== 'group') return condValid(n) ? condMatch(n, t) : null;
+  const rs = n.children.map((c) => nodeHit(c, t)).filter((x): x is boolean => x !== null);
+  if (!rs.length) return null;
+  return n.op === 'and' ? rs.every(Boolean) : rs.some(Boolean);
+}
+/** The rows that made a matching node match (for "Blocked by …"). */
+function why(n: SpamNode, t: SpamTarget): SpamCond[] {
+  if (n.kind !== 'group') return [n];
+  const kids = n.children.filter((c) => nodeHit(c, t) !== null);
+  if (n.op === 'and') return kids.flatMap((c) => why(c, t));
+  const first = kids.find((c) => nodeHit(c, t) === true);
+  return first ? why(first, t) : [];
+}
+
+/** The conditions that made the rule match, or null. Ignores `on`. */
 export function ruleMatch(r: SpamRule, t: SpamTarget): SpamCond[] | null {
   if (t.outgoing || !inScope(r.scope, t)) return null;
-  for (const g of r.groups) {
-    const gs = g.filter(condValid);
-    if (gs.length && gs.every((c) => condMatch(c, t))) return gs;
-  }
-  return null;
+  return nodeHit(r.root, t) === true ? why(r.root, t) : null;
 }
 
 /** Why a message is blocked, or null. Respects the mode, rule switches and "Not spam". */
@@ -102,9 +134,13 @@ export function condLabel(c: SpamCond): string {
   return (c.not ? 'NOT ' : '') + base;
 }
 export const groupText = (g: SpamCond[]) => g.map(condLabel).join(' AND ');
-export function rulePlain(r: SpamRule): string {
-  return r.groups.map((g) => (g.length > 1 && r.groups.length > 1 ? `(${groupText(g)})` : groupText(g))).join(' OR ');
+export function nodePlain(n: SpamNode, top = true): string {
+  if (n.kind !== 'group') return condLabel(n);
+  const parts = n.children.map((c) => nodePlain(c, false));
+  const s = parts.join(n.op === 'and' ? ' AND ' : ' OR ');
+  return top || parts.length === 1 ? s : `(${s})`;
 }
+export const rulePlain = (r: SpamRule) => nodePlain(r.root);
 export function hitLabel(h: SpamHit): string {
   const why = groupText(h.conds);
   return h.rule.name === why ? why : `${h.rule.name} (${why})`;
@@ -121,10 +157,39 @@ export function scopeText(s: SpamScope): string {
   return parts.join(', ') || 'Nowhere';
 }
 
-/** A rule's name if none was typed: its first condition. */
-export function defaultName(r: SpamRule): string {
-  const c = r.groups.flat()[0];
-  return c ? condLabel(c).slice(0, 80) : 'Rule';
+/** "Rule N" with the lowest free N (the server does the same). */
+export function nextRuleName(rules: SpamRule[]): string {
+  const used = new Set(rules.map((r) => r.name.trim().toLowerCase()));
+  let n = 1;
+  while (used.has(`rule ${n}`)) n++;
+  return `Rule ${n}`;
+}
+export const nameTaken = (rules: SpamRule[], name: string, exceptId?: number) =>
+  !!name.trim() && rules.some((r) => r.id !== exceptId && r.name.trim().toLowerCase() === name.trim().toLowerCase());
+
+export const usesName = (r: SpamRule) => rowsOf(r.root).some((c) => c.type === 'name' && !c.not);
+
+/** Older stored rules (`groups`: OR of AND lists) → a root group. */
+export function normaliseRule(r: SpamRule & { groups?: SpamCond[][] }): SpamRule {
+  if (!r.root && r.groups) {
+    r.root = { kind: 'group', op: 'or', children: r.groups.map((g) => (g.length === 1
+      ? { ...g[0], kind: 'row' as const }
+      : { kind: 'group' as const, op: 'and' as const, children: g.map((c) => ({ ...c, kind: 'row' as const })) })) };
+    delete r.groups;
+  }
+  withIds(r.root);
+  return r;
 }
 
-export const usesName = (r: SpamRule) => r.groups.flat().some((c) => c.type === 'name' && !c.not);
+/** Chats from the panel's conversations, for "Applies to". */
+export function spamChatsFrom(conversations: Array<Record<string, unknown>>): ScopeChat[] {
+  return conversations.flatMap((c): ScopeChat[] => {
+    if (!('pubkey_prefix' in c)) {
+      const idx = String(c.channel_idx);
+      return [{ id: idx, kind: 'channel', name: (c.name as string) || `Channel ${idx}` }];
+    }
+    if (c.type === 2) return []; // repeaters don't chat
+    const id = c.pubkey_prefix as string;
+    return [{ id, kind: c.type === 3 ? 'room' : 'dm', name: (c.adv_name as string) || id }];
+  });
+}

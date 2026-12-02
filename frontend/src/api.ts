@@ -1,4 +1,4 @@
-import type { SpamSettings } from './utils/spam-filter';
+import { normaliseRule, type SpamSettings } from './utils/spam-filter';
 import type {
   HomeAssistant,
   MeshCoreDevice,
@@ -1161,12 +1161,17 @@ export function repeaterUsers(hass: HomeAssistant, prefix: string, entryId?: str
 
 // ── Spam filter (shared by everyone on this Home Assistant) ──
 export interface SpamRecent { id?: string; entity_id: string; sender: string; text: string; timestamp: string; room_author?: string | null }
-export function getSpamFilter(hass: HomeAssistant): Promise<SpamSettings> {
-  return hass.callWS({ type: 'meshcore_chat/spam_filter_get' });
+function normaliseSpam<T extends Partial<SpamSettings> & { current?: SpamSettings }>(s: T): T {
+  s.rules?.forEach(normaliseRule);
+  s.current?.rules?.forEach(normaliseRule);
+  return s;
+}
+export async function getSpamFilter(hass: HomeAssistant): Promise<SpamSettings> {
+  return normaliseSpam(await hass.callWS<SpamSettings>({ type: 'meshcore_chat/spam_filter_get' }));
 }
 /** Save the whole rule set. A `conflict` reply means someone else saved first. */
 export function setSpamFilter(hass: HomeAssistant, settings: SpamSettings): Promise<SpamSettings & { conflict?: boolean; current?: SpamSettings }> {
-  return hass.callWS({ type: 'meshcore_chat/spam_filter_set', settings, rev: settings.rev });
+  return hass.callWS<SpamSettings & { conflict?: boolean; current?: SpamSettings }>({ type: 'meshcore_chat/spam_filter_set', settings, rev: settings.rev }).then(normaliseSpam);
 }
 export function getSpamRecent(hass: HomeAssistant, limit = 500): Promise<{ messages: SpamRecent[] }> {
   return hass.callWS({ type: 'meshcore_chat/spam_filter_recent', limit });

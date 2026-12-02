@@ -26,7 +26,7 @@ import '../components/message-panel';
 import '../components/spam-dialog';
 import type { SpamView } from '../components/spam-dialog';
 import { getSpamFilter } from '../api';
-import { EMPTY_SPAM, whyBlocked, hitLabel, type ChatKind, type ScopeChat, type SpamHit, type SpamSettings, type SpamTarget } from '../utils/spam-filter';
+import { EMPTY_SPAM, SPAM_CHANGED, spamChatsFrom, whyBlocked, hitLabel, type ChatKind, type ScopeChat, type SpamHit, type SpamSettings, type SpamTarget } from '../utils/spam-filter';
 import '../components/location-map';
 import type { PickedLocation } from '../components/share-pickers';
 import { DISPLAY_PREFS_EVENT, plainReactionMode, showPendingReactions, timestampFormat } from '../utils/display-prefs';
@@ -897,6 +897,7 @@ export class ChatPage extends LitElement {
     super.connectedCallback();
     this._refreshPreviews(0);
     void this._loadSpam();
+    window.addEventListener(SPAM_CHANGED, this._onSpam);
     if (this.hass) {
       void loadUnverified(this.hass, this.config?.entry_id);
       watchUnverified(this.hass, this.config?.entry_id);
@@ -947,6 +948,7 @@ export class ChatPage extends LitElement {
   }
 
   disconnectedCallback() {
+    window.removeEventListener(SPAM_CHANGED, this._onSpam);
     super.disconnectedCallback();
     window.removeEventListener(LIMIT_SETTING_EVENT, this._onLimitSettingChanged);
     window.removeEventListener(DISPLAY_PREFS_EVENT, this._onLimitSettingChanged);
@@ -1423,6 +1425,8 @@ export class ChatPage extends LitElement {
     `;
   }
 
+  private _onSpam = (e: Event) => { this._spam = (e as CustomEvent<SpamSettings>).detail; };
+
   private async _loadSpam(): Promise<void> {
     if (!this.hass) return;
     try { this._spam = await getSpamFilter(this.hass); } catch { /* older backend: filter stays off */ }
@@ -1430,15 +1434,7 @@ export class ChatPage extends LitElement {
 
   /** Every chat, for the spam filter's "Applies to". */
   private _spamChats(): ScopeChat[] {
-    return this.conversations.flatMap((c): ScopeChat[] => {
-      if (!('pubkey_prefix' in c)) {
-        const ch = c as Channel;
-        return [{ id: String(ch.channel_idx), kind: 'channel', name: ch.name || `Channel ${ch.channel_idx}` }];
-      }
-      const ct = c as Contact;
-      if (ct.type === 2) return []; // repeaters don't chat
-      return [{ id: ct.pubkey_prefix, kind: ct.type === 3 ? 'room' : 'dm', name: ct.adv_name || ct.pubkey_prefix }];
-    });
+    return spamChatsFrom(this.conversations as unknown as Array<Record<string, unknown>>);
   }
 
   private _spamChat(): ScopeChat | undefined {

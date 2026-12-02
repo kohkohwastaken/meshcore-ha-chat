@@ -4578,9 +4578,7 @@ async def _spam_store(hass) -> tuple[Store, dict]:
     cached = bucket.get("_spam_filter")
     if cached is None:
         store = Store(hass, 1, "meshcore_chat.spam_filter")
-        data = await store.async_load()
-        if not isinstance(data, dict):
-            data = sf.default_settings()
+        data = sf.load(await store.async_load())
         cached = bucket["_spam_filter"] = (store, data)
     return cached
 

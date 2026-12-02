@@ -3,8 +3,10 @@
 Matching happens in the panel. Messages are never deleted or changed here;
 this module only checks and stores what people save.
 
-A rule blocks a message if ANY of its groups match. A group matches if ALL
-of its conditions match. A condition can be negated.
+A rule has one `root` group. A group has an operator ("and"/"or") and
+children, each a row (one condition, which can be negated) or another group,
+nested up to MAX_DEPTH levels. Older rules stored `groups` (OR of AND lists);
+they're converted when read.
 """
 
 from __future__ import annotations
@@ -18,8 +20,8 @@ MATCHES = ("contains", "word")
 KINDS = ("channel", "room", "dm")
 
 MAX_RULES = 200
-MAX_GROUPS = 200
-MAX_CONDS = 20
+MAX_DEPTH = 4
+MAX_NODES = 1000
 MAX_VALUE = 200
 MAX_NAME = 80
 MAX_CHATS = 500
@@ -80,6 +82,62 @@ def _scope(raw: Any) -> dict[str, Any]:
     return {"all": False, "kinds": sorted(set(kinds)), "chats": chats}
 
 
+def legacy_root(groups: Any) -> dict[str, Any]:
+    """OR-of-AND `groups` (0.4.15-beta.2–5) → a root group. Same meaning."""
+    children = []
+    for g in groups if isinstance(groups, list) else []:
+        rows = [dict(c, kind="row") for c in g if isinstance(c, dict)] if isinstance(g, list) else []
+        if len(rows) == 1:
+            children.append(rows[0])
+        elif rows:
+            children.append({"kind": "group", "op": "and", "children": rows})
+    return {"kind": "group", "op": "or", "children": children}
+
+
+def _node(raw: Any, label: str, depth: int, count: list[int]) -> dict[str, Any] | None:
+    """Check one node; empty groups are dropped (returns None)."""
+    count[0] += 1
+    if count[0] > MAX_NODES:
+        raise SpamFilterError(f"{label} has more than {MAX_NODES} filters. Split it into more rules.")
+    if not isinstance(raw, dict):
+        raise SpamFilterError(f"{label} has a filter that isn't valid.")
+    if raw.get("kind") == "group":
+        if depth >= MAX_DEPTH:
+            raise SpamFilterError(f"{label} is nested more than {MAX_DEPTH} levels deep.")
+        op = raw.get("op")
+        if op not in ("and", "or"):
+            raise SpamFilterError(f"{label} has a group that isn't And or Or.")
+        kids = [n for n in (_node(c, label, depth + 1, count) for c in raw.get("children") or []) if n]
+        return {"kind": "group", "op": op, "children": kids} if kids else None
+    return {"kind": "row", **_cond(raw)}
+
+
+def _unique(name: str, taken: set[str]) -> str:
+    if name.lower() not in taken:
+        return name
+    n = 2
+    while f"{name} ({n})".lower() in taken:
+        n += 1
+    return f"{name} ({n})"
+
+
+def _next_rule_name(taken: set[str]) -> str:
+    n = 1
+    while f"rule {n}" in taken:
+        n += 1
+    return f"Rule {n}"
+
+
+def load(data: Any) -> dict[str, Any]:
+    """Stored settings, with any older rules converted to the nested form."""
+    if not isinstance(data, dict):
+        return default_settings()
+    for r in data.get("rules", []) or []:
+        if isinstance(r, dict) and "root" not in r and "groups" in r:
+            r["root"] = legacy_root(r.pop("groups"))
+    return data
+
+
 def validate(raw: Any, prev: dict[str, Any] | None = None) -> dict[str, Any]:
     """Check a whole settings object and return the cleaned version."""
     if not isinstance(raw, dict):
@@ -92,34 +150,33 @@ def validate(raw: Any, prev: dict[str, Any] | None = None) -> dict[str, Any]:
         raise SpamFilterError(f"At most {MAX_RULES} rules.")
     next_id = int((prev or {}).get("next_id", 1))
     used: set[int] = set()
+    taken: set[str] = set()
     rules = []
     for r in rules_in:
         if not isinstance(r, dict):
             raise SpamFilterError("A rule is not valid.")
-        groups_in = r.get("groups")
-        label = str(r.get("name", "")).strip() or "A rule"
-        if not isinstance(groups_in, list) or not groups_in:
-            raise SpamFilterError(f"{label} has no conditions.")
-        if len(groups_in) > MAX_GROUPS:
-            raise SpamFilterError(f"{label} has more than {MAX_GROUPS} OR groups. Start a new rule for these.")
-        groups = []
-        for g in groups_in:
-            if not isinstance(g, list) or not g:
-                raise SpamFilterError(f"{label} has an empty OR group.")
-            if len(g) > MAX_CONDS:
-                raise SpamFilterError(f"{label} has more than {MAX_CONDS} conditions in one group.")
-            groups.append([_cond(c) for c in g])
+        label = str(r.get("name", "")).strip() or "A new rule"
+        root_in = r.get("root") if "root" in r else legacy_root(r.get("groups"))
+        if not isinstance(root_in, dict) or root_in.get("kind") != "group":
+            raise SpamFilterError(f"{label} has no filters.")
+        root = _node(root_in, label, 0, [0])
+        if not root:
+            raise SpamFilterError(f"{label} has no filters.")
         rid = r.get("id")
         if not isinstance(rid, int) or rid <= 0 or rid in used:
             rid = next_id
         used.add(rid)
         next_id = max(next_id, rid + 1)
-        name = str(r.get("name", "")).strip()[:MAX_NAME] or "Rule"
+        name = str(r.get("name", "")).strip()[:MAX_NAME]
+        # Names are unique (ignoring case). Blank → "Rule N"; a clash (two
+        # people saving at once) gets " (2)" rather than failing.
+        name = _unique(name, taken) if name else _next_rule_name(taken)
+        taken.add(name.lower())
         rules.append({
             "id": rid,
             "on": bool(r.get("on", True)),
             "name": name,
-            "groups": groups,
+            "root": root,
             "scope": _scope(r.get("scope")),
         })
     allowed = [str(a)[:120] for a in (raw.get("allowed") or []) if isinstance(a, str) and a][-MAX_ALLOWED:]
