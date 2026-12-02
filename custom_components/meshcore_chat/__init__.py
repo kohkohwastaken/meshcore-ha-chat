@@ -480,14 +480,19 @@ def _make_message_handler(hass: HomeAssistant, entry_id: str, sender_times: Send
             sender_ts = sender_times.lookup(record["text"])
             if sender_ts is not None:
                 record["sender_timestamp"] = sender_ts
-            author = sender_times.room_author(record["text"])
+            # MeshCore integration 3.0.6+ puts the room post's author on the
+            # event itself (signature = key prefix, author = name); older
+            # versions don't, so fall back to the raw packet we remembered.
+            up_sig = data.get("signature")
+            author = (up_sig.lower()[:8] if isinstance(up_sig, str) and up_sig else None) or sender_times.room_author(record["text"])
             if author:
                 # A room-server post: show its real author, date it by when it
                 # was posted (it may be a catch-up of an older post), and drop
                 # repeats the room sends when it didn't hear our acknowledgement.
                 record["room_author"] = author
                 record["room_sender"] = record["sender"]
-                record["sender"] = _author_name(hass, data.get("entry_id"), author) or author
+                up_name = data.get("author") if isinstance(data.get("author"), str) and data.get("author") else None
+                record["sender"] = up_name or _author_name(hass, data.get("entry_id"), author) or author
                 if sender_ts and 1577836800 < sender_ts < time.time() + 300:
                     record["timestamp"] = datetime.fromtimestamp(sender_ts, tz=timezone.utc).isoformat()
                 if await store.note_room_repeat(entity_id, author, sender_ts, record["text"]):

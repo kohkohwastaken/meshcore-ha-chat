@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.5
+
+For MeshCore integration 3.0.6:
+- **Message allowance wording**: repeater commands share the allowance with your **direct** messages (channel messages moved to the flood allowance in 3.0.6). The window now says so, mentions that nearby (0-hop) repeaters cost a quarter as much, and reads refill rates like "1½ a minute" correctly.
+- **Room post authors**: when the MeshCore integration includes the post's author on the message (3.0.6+), that name and key are used; older versions still work out the author from the raw packet.
+
 ## 0.4.14-beta.4
 
 - **Regions keep their nesting**: the General card now reads e.g. "#uk › #wales › #sa, #carmarthen", with blocked regions marked.

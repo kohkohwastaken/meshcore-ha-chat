@@ -76,11 +76,14 @@ export function sameRadio(a: RadioSettings, b: RadioSettings): boolean {
 /** "You have 7 left …" in plain words. */
 export function allowanceSummary(a: MeshAllowance | null): string {
   if (!a || a.available == null) return 'Home Assistant limits how many messages it sends, so reads may pause briefly.';
-  const per = a.per_hour ? (a.per_hour >= 60 ? `${Math.round(a.per_hour / 60)} a minute` : `1 every ${Math.round(60 / a.per_hour)} min`) : 'over time';
+  const pm = a.per_hour ? a.per_hour / 60 : 0;
+  const per = !a.per_hour ? 'over time'
+    : pm >= 1 ? `${Number.isInteger(pm) ? pm : pm === 1.5 ? '1½' : pm.toFixed(1)} a minute`
+    : `1 every ${Math.round(60 / a.per_hour)} min`;
   const left = `${a.available} of ${a.capacity ?? '?'} left, topping up ${per}.`;
-  if (a.available >= 6) return `${left} Enough to read radio settings (6) and still send a chat message straight away.`;
-  if (a.available >= 1) return `${left} A longer read will pause partway and finish as it tops up. A chat message can still go now.`;
-  return `${left} Anything sent now waits until it tops up, including chat messages.`;
+  if (a.available >= 6) return `${left} Enough to read radio settings (6) and still send a direct message straight away.`;
+  if (a.available >= 1) return `${left} A longer read will pause partway and finish as it tops up. A direct message can still go now.`;
+  return `${left} Anything sent now waits until it tops up, including direct messages.`;
 }
 
 /** Region names as people write them: "#sa" ("*" stays "*"). */

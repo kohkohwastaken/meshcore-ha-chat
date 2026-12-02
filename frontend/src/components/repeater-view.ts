@@ -160,7 +160,7 @@ export class RepeaterView extends LitElement {
       if (r.allowance !== undefined) this.allowance = r.allowance ?? this.allowance;
       if (!r.paused) return r;
       for (let t = r.paused; t > 0; t--) {
-        this._prog = html`<span class="badge warn">paused</span> Waiting for your message allowance so chat isn't blocked · ${label} · next in ${t} s`;
+        this._prog = html`<span class="badge warn">paused</span> Waiting for your message allowance so direct messages aren't blocked · ${label} · next in ${t} s`;
         await new Promise((res) => setTimeout(res, 1000));
         if (!this.isConnected) return { error: 'cancelled' };
       }
@@ -246,7 +246,7 @@ export class RepeaterView extends LitElement {
     const n = GROUP_KEYS[g].length;
     return html`<span class="stamp">${at ? `as of ${ago(Date.now() / 1000 - at)}` : 'not read yet'} ·
       <button class="link" ?disabled=${this._busy} @click=${() => this._read(g)}>${at ? 'read again' : 'read'}</button>
-      (${n} messages)<span class="i" title="Reading this sends ${n} short messages to ${this.device.name}, one per setting. They use the same allowance as your chat messages, so reading several cards in a row can make your next chat message wait a minute.">i</span></span>`;
+      (${n} messages)<span class="i" title="Reading this sends ${n} short messages to ${this.device.name}, one per setting. They use the same allowance as your direct messages, so reading several cards in a row can make your next direct message wait a minute.">i</span></span>`;
   }
 
   private _row(k: string, v: unknown, tip = '') {
@@ -574,10 +574,10 @@ export class RepeaterView extends LitElement {
       return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
         <h3>What's the message allowance?</h3>
         <p>Everything Home Assistant sends over the mesh goes out on airwaves everyone shares. To stop it hogging them, the MeshCore integration only lets your radio send ${a?.capacity ? html`<b>${a.capacity} messages in a burst</b>` : 'a few messages in a burst'}, then tops it up over time.</p>
-        <p><b>What uses it:</b> your chat messages, and commands to repeaters, like reading a settings card (one message per setting) or saving a change.<br>
-        <b>What doesn't:</b> status updates, battery, neighbours and the logged-in user list. Those have their own, separate limits.</p>
+        <p><b>What uses it:</b> your direct messages, and commands to repeaters, like reading a settings card (one message per setting) or saving a change.<br>
+        <b>What doesn't:</b> channel messages, status updates, battery, neighbours and the logged-in user list. Those have their own, separate limits.<br><b>Nearby repeaters</b> (heard directly, 0 hops) cost a quarter as much.</p>
         <div class="warnbox" style="color:inherit;background:rgba(3,169,244,.1)">${allowanceSummary(a)}</div>
-        <p class="note">In practice: reading a card or two is fine. Reading several in a row can make your next chat message wait a minute or two. Reads pause rather than fail, and pick up again on their own.</p>
+        <p class="note">In practice: reading a card or two is fine. Reading several in a row can make your next direct message wait a minute or two. Reads pause rather than fail, and pick up again on their own.</p>
         <div class="actions" style="justify-content:flex-end"><button class="p" @click=${() => { this._dialog = null; }}>Close</button></div>
       </dialog>`;
     }

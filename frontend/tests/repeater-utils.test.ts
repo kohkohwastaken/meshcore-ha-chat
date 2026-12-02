@@ -23,6 +23,7 @@ describe('repeater helpers', () => {
   });
   it('explains the allowance in plain words', () => {
     expect(allowanceSummary({ policy: 'governed', available: 7, capacity: 10, per_hour: 60 })).toContain('1 a minute');
+    expect(allowanceSummary({ policy: 'governed', available: 30, capacity: 30, per_hour: 90 })).toContain('1½ a minute');
     expect(allowanceSummary({ policy: 'legacy', available: 0, capacity: 20, per_hour: 30 })).toContain('1 every 2 min');
     expect(every(7200)).toBe('every 2 h');
   });
