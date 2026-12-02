@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.9
+
+- Repeaters: **Find neighbours** is only offered when the MeshCore integration collects neighbours for that repeater (*Enable Neighbor Entities*). Otherwise the card explains where to turn it on, instead of sending a request whose results you couldn't see.
+
 ## 0.4.14-beta.8
 
 - Repeaters: the list toggle is shown with a single repeater too ("Show list ▾").

@@ -1243,10 +1243,10 @@ export class DevicesPage extends LitElement {
             @open-command=${() => this._openCommandDialog(device, false)}></meshcore-repeater-view>
           <div class="nb-card">
             <div class="nb-head"><b>Neighbours</b><span style="flex:1"></span>
-              <button class="action-btn" ?disabled=${guest || this._findBusy} title=${guest ? 'Needs the admin password' : 'Asks nearby repeaters to advert now. 1 message.'}
-                @click=${() => this._findNeighbours(device)}>${this._findBusy ? 'Asking…' : 'Find neighbours'}</button></div>
+              ${showNeighbors ? html`<button class="action-btn" ?disabled=${guest || this._findBusy} title=${guest ? 'Needs the admin password' : 'Asks nearby repeaters to advert now. 1 message.'}
+                @click=${() => this._findNeighbours(device)}>${this._findBusy ? 'Asking…' : 'Find neighbours'}</button>` : nothing}</div>
             <p class="nb-note">Other repeaters ${device.name} hears directly, with the signal of their last advert. Companions and rooms aren't listed. As of the last status poll.</p>
-            ${showNeighbors ? this._renderInlineNeighbors(device, neighborState) : html`<p class="nb-note">Neighbours aren't collected for this repeater. Turn on
+            ${showNeighbors ? this._renderInlineNeighbors(device, neighborState) : html`<p class="nb-note">Neighbours aren't collected for this repeater, so <b>Find neighbours</b> is hidden: you wouldn't see what it finds. Turn on
               <b>Enable Neighbor Entities</b> for it in the MeshCore integration (Configure → Manage Monitored Devices → Edit). <button class="link-btn" @click=${this._openManage}>Open settings</button></p>`}
           </div>
         </div>`;
