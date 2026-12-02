@@ -56,3 +56,12 @@ def test_write_limits():
 def test_error_flags_are_flags():
     assert rs.decode_error_flags(0) == []
     assert rs.decode_error_flags(3) == ["Queue full", "Channel-busy timeout"]
+
+
+def test_region_commands():
+    assert rs.write_commands("region", {"op": "put", "name": "kent", "parent": "uk"}) == ["region put kent uk"]
+    assert rs.write_commands("region", {"op": "put", "name": "uk", "parent": "*"}) == ["region put uk"]
+    assert rs.write_commands("region", {"op": "denyf", "name": "*"}) == ["region denyf *"]
+    assert rs.write_commands("region", {"op": "save"}) == ["region save"]
+    with pytest.raises(ValueError):
+        rs.write_commands("region", {"op": "put", "name": "bad name; reboot"})

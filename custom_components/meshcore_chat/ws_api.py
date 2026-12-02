@@ -4431,7 +4431,7 @@ async def ws_repeater_get(hass, connection, msg):
     vol.Optional("entry_id"): str,
     vol.Required("target_prefix"): _PREFIX12,
     vol.Required("key"): vol.In(["radio", "tx", "repeat", "advert_interval", "flood_advert_interval",
-                                 "flood_max", "lat", "lon", "gps", "gps_advert"]),
+                                 "flood_max", "lat", "lon", "gps", "gps_advert", "region"]),
     vol.Required("value"): vol.Any(dict, str, int, float, bool),
 })
 @websocket_api.require_admin
@@ -4455,7 +4455,9 @@ async def ws_repeater_set(hass, connection, msg):
         reply = ""
         for cmd in commands:
             reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, cmd) or ""
-            if not rs.reply_ok(reply):
+            # Region commands answer "OK", " home is now X" or "Err - ...".
+            ok = (not rs.is_error_reply(reply)) if msg["key"] == "region" else rs.reply_ok(reply)
+            if not ok:
                 connection.send_result(msg["id"], {"ok": False, "reply": reply[:160]})
                 return
         connection.send_result(msg["id"], {"ok": True, "reply": reply[:160], "allowance": _allowance(coordinator)})

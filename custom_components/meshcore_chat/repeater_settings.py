@@ -54,6 +54,7 @@ GROUPS: dict[str, list[str]] = {
 GPS_ADVERT_VALUES = ("none", "prefs", "share")
 BANDWIDTHS = (7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125.0, 250.0, 500.0)
 TX_MIN, TX_MAX = 1, 30
+REGION_NAME = re.compile(r"#?[A-Za-z0-9._-]{1,30}")
 
 
 class ReplyError(ValueError):
@@ -211,6 +212,23 @@ def write_commands(key: str, value: Any) -> list[str]:
         if value not in GPS_ADVERT_VALUES:
             raise ValueError("Unknown location sharing choice")
         return [f"gps advert {value}"]
+    if key == "region":
+        if not isinstance(value, dict):
+            raise ValueError("Region change is incomplete")
+        op = value.get("op")
+        if op == "save":
+            return ["region save"]
+        name = str(value.get("name") or "").strip()
+        if not REGION_NAME.fullmatch(name) and not (name == "*" and op in ("allowf", "denyf", "home")):
+            raise ValueError("Region names are 1–30 letters, numbers, '-', '_' or '.' (an optional leading '#')")
+        if op == "put":
+            parent = str(value.get("parent") or "").strip()
+            if parent and parent != "*" and not REGION_NAME.fullmatch(parent):
+                raise ValueError("Unknown parent region")
+            return [f"region put {name} {parent}".strip() if parent and parent != "*" else f"region put {name}"]
+        if op in ("remove", "allowf", "denyf", "home"):
+            return [f"region {op} {name}"]
+        raise ValueError("Unknown region change")
     raise ValueError("That setting can't be changed here")
 
 

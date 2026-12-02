@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.3
+
+- **Edit says what it's waiting for.** Clicking *Edit* on a repeater's radio or location settings opens the window straight away with "Asking Hilltop RPT for its current settings · 4 of 6"; the form appears once it has answered. Cancel stops waiting; failures are explained in the same window.
+- **Edit regions.** ✏️ next to *Regions* reads them (1 message) and lets you add a region (top level or inside another), remove one, repeat or block floods per region (including * for messages with no region, with a warning), and pick the home region. Changes are sent one message each, then saved so they survive a reboot, then read back.
+
 ## 0.4.14-beta.2
 
 - **Edit windows now open.** After *Edit* read the card, the edit window could stay hidden behind the page. Repeater dialogs now use the browser's own modal window, which always sits on top. If a setting didn't come back, it now says which one.

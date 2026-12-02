@@ -28,7 +28,11 @@ const GROUP_KEYS: Record<RepeaterGroup, RepeaterKey[]> = {
 };
 const GROUP_LABEL: Record<RepeaterGroup, string> = { radio: 'radio settings', location: 'location', general: 'general', clock: 'clock' };
 
+type RegionRow = { name: string; depth: number; home: boolean; flood: boolean; parent: string };
+type RegionOp = { op: 'put' | 'remove' | 'allowf' | 'denyf' | 'home'; name: string; parent?: string; label: string };
 type Editor =
+  | { kind: 'loading'; title: string; failed: boolean }
+  | { kind: 'region'; step: 'form' | 'saving' | 'done'; rows: RegionRow[]; ops: RegionOp[]; newName: string; newParent: string; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string }
   | { kind: 'radio'; step: 'form' | 'review' | 'saving' | 'done'; form: RadioForm; cur: RadioForm; ack: boolean; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string; errors?: string[] }
   | { kind: 'location'; step: 'form' | 'saving' | 'done'; src: 'gps' | 'manual'; share: boolean; lat: string; lon: string; cur: { src: 'gps' | 'manual'; share: boolean; lat: number; lon: number }; gpsAvail: boolean; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string };
 
@@ -346,7 +350,7 @@ export class RepeaterView extends LitElement {
         ${this._row('Solar charging', pw ? (pw.solar === null || pw.solar === undefined ? html`<span class="dash">board can't tell</span>` : pw.solar ? html`<span class="badge ok">Charging</span>` : 'Not charging') : undefined)}
         ${this._row('Last start', boot ? boot.start ?? html`<span class="dash">not reported</span>` : undefined)}
         ${this._row('Last shutdown', boot ? (boot.stop ? html`${boot.stop}${/low.?volt/i.test(boot.stop) ? html` <span class="badge warn">battery ran flat</span>` : nothing}` : html`<span class="dash">not reported</span>`) : undefined)}
-        ${this._row('Regions', this._v('region') ? html`<span title=${String(this._v('region'))}>${describeRegions(String(this._v('region'))).summary || this._v('region')}</span>` : undefined, 'Which areas this repeater serves. "All traffic" means no regions are set up, so it repeats everything. Hover the value to see the raw setting.')}
+        ${this._row('Regions', html`${this._v('region') ? html`<span title=${String(this._v('region'))}>${describeRegions(String(this._v('region'))).summary || this._v('region')}</span>` : html`<span class="dash">—</span>`}${this._admin ? html` <button class="b" style="padding:1px 8px" ?disabled=${this._busy} title="Reads the regions first (1 message)" @click=${this._editRegions}>✏️</button>` : nothing}`, 'Which areas this repeater serves. "All traffic" means no regions are set up, so it repeats everything. Hover the value to see the raw setting.')}
         ${this._row('Owner info', this._v('owner') ? `"${this._v('owner')}"` : undefined)}
         ${this._row('Logged-in users', !this._admin ? html`<span class="dash">admins only</span>` : users ? html`<button class="link" @click=${() => { this._dialog = 'users'; }}>${users.length} (${users.filter((u) => u.role === 'admin').length} admin)</button>` : html`<span class="dash">— press Refresh status</span>`,
           'Clients that have logged in with read-only, read-write or admin rights. Guests are never listed. Only admins are kept after it restarts. Fetched with Refresh status; not a message.')}
@@ -405,13 +409,25 @@ export class RepeaterView extends LitElement {
     return { ...r, tx, repeat: rep, advert_interval: adv, flood_advert_interval: fadv, flood_max: fm };
   }
 
+  /** Open the window straight away and say what it's waiting for. */
+  private async _readForEdit(group: RepeaterGroup, title: string): Promise<boolean> {
+    this._editor = { kind: 'loading', title, failed: false };
+    const ok = await this._read(group, `Asking ${this.device.name} for its current settings`);
+    if (!ok) {
+      if (this._editor?.kind === 'loading') this._editor = { ...this._editor, failed: true };
+      return false;
+    }
+    return this._editor?.kind === 'loading';  // false if the user closed it meanwhile
+  }
+
   private _editRadio = async () => {
     const before = JSON.stringify(this._radioForm());
-    if (!(await this._read('radio', 'Reading the current values before editing'))) return;
+    if (!(await this._readForEdit('radio', `Edit radio transmission settings · ${this.device.name}`))) return;
     const cur = this._radioForm();
     if (!cur) {
       const missing = GROUP_KEYS.radio.filter((k) => this._v(k) === undefined);
-      this._prog = html`<span class="badge err">incomplete</span> ${this.device.name} didn't send ${missing.join(', ')}, so it can't be edited safely yet. Try <b>read again</b>.`;
+      this._prog = html`<span class="badge err">incomplete</span> ${this.device.name} didn't send ${missing.join(', ')}, so it can't be edited safely yet. Try again in a moment.`;
+      this._editor = { kind: 'loading', title: `Edit radio transmission settings · ${this.device.name}`, failed: true };
       return;
     }
     if (before !== 'null' && before !== JSON.stringify(cur)) this._prog = html`<span class="badge info">changed</span> These changed since the last read, so you're editing the new values.`;
@@ -422,13 +438,57 @@ export class RepeaterView extends LitElement {
   };
 
   private _editLocation = async () => {
-    if (!(await this._read('location', 'Reading the current values before editing'))) return;
+    if (!(await this._readForEdit('location', `Edit location · ${this.device.name}`))) return;
     const lat = this._v<number>('lat') ?? 0, lon = this._v<number>('lon') ?? 0;
     const gps = this._v<{ available?: boolean }>('gps');
     const policy = this._v<string | null>('gps_advert');
     const cur = { src: (policy === 'share' ? 'gps' : 'manual') as 'gps' | 'manual', share: policy !== 'none', lat, lon };
     this._editor = { kind: 'location', step: 'form', src: cur.src, share: cur.share, lat: String(lat), lon: String(lon), cur, gpsAvail: gps?.available !== false, log: [] };
   };
+
+  private _regionRows(raw: string): RegionRow[] {
+    const { regions } = describeRegions(raw);
+    const stack: string[] = [];
+    return regions.map((r) => {
+      stack[r.depth] = r.name;
+      return { ...r, parent: r.depth > 0 ? stack[r.depth - 1] : '' };
+    });
+  }
+
+  private _editRegions = async () => {
+    this._editor = { kind: 'loading', title: `Edit regions · ${this.device.name}`, failed: false };
+    if (!this.hass) return;
+    this._busy = true;
+    try {
+      this._prog = html`<span class="spin"></span> Asking ${this.device.name} for its regions · 1 message`;
+      const r = await this._send('regions', () => repeaterGet(this.hass!, this.device.pubkey_prefix.slice(0, 12), 'region', this._entry()));
+      if (r.value === undefined) {
+        this._prog = html`<span class="badge err">no reply</span> ${r.access === 'guest' ? 'Needs the admin password.' : `${this.device.name} didn't answer.`}`;
+        if (this._editor?.kind === 'loading') this._editor = { ...this._editor, failed: true };
+        return;
+      }
+      this._local('region', r.value);
+      this._prog = '';
+      if (this._editor?.kind !== 'loading') return;
+      this._editor = { kind: 'region', step: 'form', rows: this._regionRows(String(r.value)), ops: [], newName: '', newParent: '*', log: [] };
+    } finally { this._busy = false; this._notify(); }
+  };
+
+  private async _saveRegions() {
+    const ed = this._editor;
+    if (!ed || ed.kind !== 'region' || !this.hass) return;
+    const p = this.device.pubkey_prefix.slice(0, 12), e = this._entry();
+    ed.step = 'saving'; ed.log = []; this._busy = true; this.requestUpdate();
+    try {
+      const steps: Array<[string, () => Promise<RepeaterReply>]> = ed.ops.map((o) => [o.label, () => repeaterSet(this.hass!, p, 'region', { op: o.op, name: o.name, parent: o.parent }, e)]);
+      steps.push(['save (so it survives a reboot)', () => repeaterSet(this.hass!, p, 'region', { op: 'save' }, e)]);
+      if (!(await this._runSteps(steps))) return;
+      const r = await this._send('regions', () => repeaterGet(this.hass!, p, 'region', e));
+      if (r.value !== undefined) this._local('region', r.value);
+      ed.note = 'Saved. The regions were read back from the repeater.';
+      ed.step = 'done';
+    } finally { this._busy = false; this._notify(); this.requestUpdate(); }
+  }
 
   private _companionRadio(): RadioSettings | null {
     const c = this._companion;
@@ -437,13 +497,13 @@ export class RepeaterView extends LitElement {
   }
 
   private async _runSteps(steps: Array<[string, () => Promise<RepeaterReply>]>): Promise<boolean> {
-    const ed = this._editor!;
+    const ed = this._editor as Extract<Editor, { log: unknown }>;
     for (const [label, run] of steps) {
       ed.log = [...ed.log, [label, 'run']];
       this.requestUpdate();
       const r = await this._send(label, run);
       const ok = !r.no_reply && !r.error && r.ok !== false && r.access !== 'guest';
-      ed.log = ed.log.map((l, i) => (i === ed.log.length - 1 ? [l[0], ok ? 'ok' : 'fail'] : l)) as Editor['log'];
+      ed.log = ed.log.map((l, i) => (i === ed.log.length - 1 ? [l[0], ok ? 'ok' : 'fail'] : l)) as typeof ed.log;
       if (!ok) {
         ed.note = r.no_reply ? `${this.device.name} didn't answer. Anything above with ✓ was changed.` : r.access === 'guest' ? 'Needs the admin password.' : `The repeater said: ${r.reply || r.error}`;
         ed.step = 'done';
@@ -529,9 +589,55 @@ export class RepeaterView extends LitElement {
     }
     const ed = this._editor;
     if (!ed) return nothing;
+    if (ed.kind === 'loading') {
+      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._editor = null; }}>
+        <h3>${ed.title}</h3>
+        <p>${this._prog || html`<span class="spin"></span> Asking ${this.device.name} for its current settings…`}</p>
+        ${ed.failed ? nothing : html`<p class="note">The form opens as soon as ${this.device.name} has answered. Each setting is one short message over the mesh, so this can take a little while${this.contact?.out_path_len && this.contact.out_path_len > 0 ? ' for a repeater a few hops away' : ''}.</p>`}
+        <div class="actions" style="justify-content:flex-end"><button class="b" @click=${() => { this._editor = null; }}>${ed.failed ? 'Close' : 'Cancel'}</button></div>
+      </dialog>`;
+    }
     const close = () => { if (ed.step !== 'saving') this._editor = null; };
     const log = html`<ul class="steps">${ed.log.map(([l, s]) => html`<li>${s === 'run' ? html`<span class="spin"></span>` : s === 'ok' ? '✓' : '✕'} ${l}</li>`)}</ul>`;
     const doneBar = html`${ed.note ? html`<p class="note">${ed.note}</p>` : nothing}<div class="actions" style="justify-content:flex-end"><button class="p" @click=${() => { this._editor = null; }}>Done</button></div>`;
+    if (ed.kind === 'region') {
+      if (ed.step !== 'form') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Regions'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
+      const upd = () => this.requestUpdate();
+      const add = (o: RegionOp) => { ed.ops = [...ed.ops, o]; upd(); };
+      const named = ed.rows.filter((r) => r.name !== '*');
+      const hasKids = (n: string) => ed.rows.some((r) => r.parent === n);
+      const valid = /^#?[A-Za-z0-9._-]{1,30}$/.test(ed.newName) && !ed.rows.some((r) => r.name.replace(/^#/, '') === ed.newName.replace(/^#/, ''));
+      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
+        <h3>Edit regions · ${this.device.name}</h3>
+        <p class="note">Regions let a repeater only pass on flood messages scoped to certain areas. <b>*</b> is everything else (messages with no region). Blocking floods for a region stops ${this.device.name} repeating them.</p>
+        <table><thead><tr><th>Region</th><th>Floods</th><th>Home</th><th></th></tr></thead><tbody>
+          ${ed.rows.map((r) => html`<tr>
+            <td style="padding-left:${6 + r.depth * 16}px">${r.name === '*' ? html`<b>*</b> <span class="note">everything else</span>` : r.name}</td>
+            <td><select class="in" style="margin:0;width:auto" @change=${(e: Event) => { const allow = (e.target as HTMLSelectElement).value === 'on'; r.flood = allow; add({ op: allow ? 'allowf' : 'denyf', name: r.name, label: `${allow ? 'repeat' : 'block'} floods for ${r.name}` }); }}>
+              <option value="on" ?selected=${r.flood}>Repeated</option><option value="off" ?selected=${!r.flood}>Blocked</option></select></td>
+            <td><input type="radio" name="home" .checked=${r.home} @change=${() => { ed.rows.forEach((x) => { x.home = x === r; }); add({ op: 'home', name: r.name, label: `make ${r.name} home` }); }}></td>
+            <td>${r.name !== '*' ? html`<button class="b" style="padding:1px 8px" ?disabled=${hasKids(r.name)} title=${hasKids(r.name) ? 'Remove the regions inside it first' : 'Remove'}
+              @click=${() => { ed.rows = ed.rows.filter((x) => x !== r); add({ op: 'remove', name: r.name, label: `remove ${r.name}` }); }}>✕</button>` : nothing}</td></tr>`)}
+        </tbody></table>
+        <div class="grid2" style="margin-top:10px;align-items:end">
+          <label class="f">New region<input class="in" placeholder="e.g. kent" .value=${ed.newName} @input=${(e: Event) => { ed.newName = (e.target as HTMLInputElement).value.trim(); upd(); }}></label>
+          <label class="f">Inside<select class="in" @change=${(e: Event) => { ed.newParent = (e.target as HTMLSelectElement).value; upd(); }}>
+            <option value="*" ?selected=${ed.newParent === '*'}>* (top level)</option>${named.map((r) => html`<option value=${r.name} ?selected=${ed.newParent === r.name}>${r.name}</option>`)}</select></label>
+        </div>
+        <div class="actions"><button class="b" ?disabled=${!valid} @click=${() => {
+          const parent = ed.rows.find((r) => r.name === ed.newParent);
+          const depth = parent ? parent.depth + 1 : 1;
+          const at = parent ? ed.rows.indexOf(parent) + 1 : ed.rows.length;
+          ed.rows = [...ed.rows.slice(0, at), { name: ed.newName, depth, home: false, flood: true, parent: ed.newParent }, ...ed.rows.slice(at)];
+          add({ op: 'put', name: ed.newName, parent: ed.newParent, label: `add ${ed.newName}${ed.newParent !== '*' ? ` inside ${ed.newParent}` : ''}` });
+          ed.newName = ''; upd(); }}>Add region</button>
+          <span class="note">Letters, numbers, - _ . (up to 30). New regions repeat floods.</span></div>
+        ${ed.ops.length ? html`<p class="note"><b>To send (${ed.ops.length + 1} messages):</b> ${ed.ops.map((o) => o.label).join(' · ')} · then save</p>` : nothing}
+        ${ed.rows.find((r) => r.name === '*' && !r.flood) ? html`<div class="warnbox">With <b>*</b> blocked, ${this.device.name} won't repeat floods that have no region, which is most messages today.</div>` : nothing}
+        <div class="actions" style="justify-content:flex-end"><button class="b" @click=${close}>Cancel</button>
+          <button class="p" ?disabled=${!ed.ops.length} @click=${() => this._saveRegions()}>Save</button></div>
+      </dialog>`;
+    }
     if (ed.kind === 'location') {
       if (ed.step !== 'form') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Location'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
       const set = (patch: Partial<typeof ed>) => { Object.assign(ed, patch); this.requestUpdate(); };
