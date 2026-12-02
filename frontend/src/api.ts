@@ -1115,7 +1115,7 @@ export async function getRadioLimits(hass: HomeAssistant, entryId?: string): Pro
 // ─── Managed repeaters: settings over the mesh ─────────────────────────
 
 export type RepeaterKey = 'radio' | 'tx' | 'repeat' | 'advert_interval' | 'flood_advert_interval' | 'flood_max'
-  | 'lat' | 'lon' | 'gps' | 'gps_advert' | 'board' | 'power' | 'boot' | 'region' | 'owner' | 'clock';
+  | 'lat' | 'lon' | 'gps' | 'gps_advert' | 'board' | 'power' | 'boot' | 'region' | 'default_scope' | 'owner' | 'clock';
 export type RepeaterGroup = 'radio' | 'location' | 'general' | 'clock';
 export interface MeshAllowance { policy: string; available: number | null; capacity: number | null; per_hour: number | null }
 export interface RepeaterCache {

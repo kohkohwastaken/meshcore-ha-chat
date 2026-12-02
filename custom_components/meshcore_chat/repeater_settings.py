@@ -39,6 +39,7 @@ READ_COMMANDS: dict[str, str] = {
     "power": "power",
     "boot": "get pwrmgt.bootreason",
     "region": "region",
+    "default_scope": "region default",
     "owner": "get owner.info",
     "clock": "clock",
 }
@@ -47,7 +48,7 @@ READ_COMMANDS: dict[str, str] = {
 GROUPS: dict[str, list[str]] = {
     "radio": ["radio", "tx", "repeat", "advert_interval", "flood_advert_interval", "flood_max"],
     "location": ["lat", "lon", "gps", "gps_advert"],
-    "general": ["board", "power", "boot", "region", "owner"],
+    "general": ["board", "power", "boot", "region", "default_scope", "owner"],
     "clock": ["clock"],
 }
 
@@ -151,6 +152,11 @@ def parse_reply(key: str, reply: str, now: float | None = None) -> Any:
             # The reply carries minutes only; compare against the current minute.
             result["drift_s"] = int(epoch - (int(now) // 60) * 60)
         return result
+    if key == "default_scope":
+        m = re.search(r"default scope is\s+(\S+)", text)
+        if not m:
+            raise ReplyError(text)
+        return None if m.group(1) == "<null>" else m.group(1)
     if key in ("board", "region", "owner"):
         return text
     return text
@@ -219,6 +225,8 @@ def write_commands(key: str, value: Any) -> list[str]:
         if op == "save":
             return ["region save"]
         name = str(value.get("name") or "").strip()
+        if op == "default" and name in ("", "<null>"):
+            return ["region default <null>"]
         if not REGION_NAME.fullmatch(name) and not (name == "*" and op in ("allowf", "denyf", "home")):
             raise ValueError("Region names are 1–30 letters, numbers, '-', '_' or '.' (an optional leading '#')")
         if op == "put":
@@ -226,6 +234,8 @@ def write_commands(key: str, value: Any) -> list[str]:
             if parent and parent != "*" and not REGION_NAME.fullmatch(parent):
                 raise ValueError("Unknown parent region")
             return [f"region put {name} {parent}".strip() if parent and parent != "*" else f"region put {name}"]
+        if op == "default":
+            return [f"region default {name}"]
         if op in ("remove", "allowf", "denyf", "home"):
             return [f"region {op} {name}"]
         raise ValueError("Unknown region change")

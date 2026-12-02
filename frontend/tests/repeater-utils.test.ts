@@ -32,7 +32,8 @@ import { describeRegions } from '../src/utils/repeater';
 describe('regions', () => {
   it('reads the firmware shorthand', () => {
     expect(describeRegions('*^ F').summary).toBe('All traffic · floods repeated');
-    expect(describeRegions('* F\n uk F\n  kent^ F\n  essex').summary).toBe('uk, kent (home), essex · floods blocked');
-    expect(describeRegions('*\n uk^ F').summary).toBe('uk (home) · other floods blocked');
+    expect(describeRegions('* F\n uk F\n  wales F\n   sa^ F\n   carmarthen F').summary).toBe('#uk › #wales › #sa, #carmarthen');
+    expect(describeRegions('* F\n uk F\n  kent F\n  essex').summary).toBe('#uk › #kent, #essex (floods blocked)');
+    expect(describeRegions('*\n sa F').summary).toBe('#sa · other floods blocked');
   });
 });

@@ -83,19 +83,40 @@ export function allowanceSummary(a: MeshAllowance | null): string {
   return `${left} Anything sent now waits until it tops up, including chat messages.`;
 }
 
+/** Region names as people write them: "#sa" ("*" stays "*"). */
+export function hashName(name: string): string {
+  return name === '*' || name.startsWith('#') ? name : `#${name}`;
+}
+
 /** The firmware's region list ("*^ F", then indented children) in plain words.
- *  Each line: indent = depth, name, "^" = home region, " F" = floods repeated. */
-export function describeRegions(raw: string): { summary: string; regions: Array<{ name: string; depth: number; home: boolean; flood: boolean }> } {
+ *  Each line: indent = depth, name, "^" = home region (unused), " F" = floods repeated.
+ *  The summary keeps the nesting: "#uk › #wales › #sa, #carmarthen". */
+export function describeRegions(raw: string): { summary: string; regions: Array<{ name: string; depth: number; home: boolean; flood: boolean; parent: string }> } {
+  const stack: string[] = [];
   const regions = String(raw || '').split('\n').filter((l) => l.trim()).map((l) => {
     const depth = l.length - l.trimStart().length;
     const m = l.trim().match(/^(.*?)(\^)?(\s+F)?$/);
-    return { name: (m?.[1] ?? l.trim()).trim(), depth, home: !!m?.[2], flood: !!m?.[3] };
+    const name = (m?.[1] ?? l.trim()).trim();
+    stack[depth] = name;
+    return { name, depth, home: !!m?.[2], flood: !!m?.[3], parent: depth > 0 ? stack[depth - 1] : '' };
   });
   if (!regions.length) return { summary: '', regions };
-  const named = regions.filter((r) => r.name !== '*');
   const all = regions.find((r) => r.name === '*');
+  const named = regions.filter((r) => r.name !== '*');
   if (!named.length) return { summary: `All traffic · floods ${all?.flood ? 'repeated' : 'blocked'}`, regions };
-  const parts = named.map((r) => `${r.name}${r.home ? ' (home)' : ''}${r.flood ? '' : ' · floods blocked'}`);
-  const other = all && !all.flood ? ' · other floods blocked' : '';
-  return { summary: parts.join(', ') + other, regions };
+  const label = (r: typeof regions[0]) => `${hashName(r.name)}${r.flood ? '' : ' (floods blocked)'}`;
+  const byName = new Map(regions.map((r) => [r.name, r]));
+  const path = (r: typeof regions[0]): string[] => {
+    const out: string[] = [];
+    for (let p = byName.get(r.parent); p && p.name !== '*'; p = byName.get(p.parent)) out.unshift(label(p));
+    return out;
+  };
+  const leaves = named.filter((r) => !regions.some((c) => c.parent === r.name));
+  const groups = new Map<string, string[]>();
+  for (const leaf of leaves) {
+    const key = path(leaf).join(' › ');
+    groups.set(key, [...(groups.get(key) ?? []), label(leaf)]);
+  }
+  const parts = [...groups.entries()].map(([pre, ls]) => (pre ? `${pre} › ${ls.join(', ')}` : ls.join(', ')));
+  return { summary: parts.join(' · ') + (all && !all.flood ? ' · other floods blocked' : ''), regions };
 }

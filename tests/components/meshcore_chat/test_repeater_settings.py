@@ -65,3 +65,12 @@ def test_region_commands():
     assert rs.write_commands("region", {"op": "save"}) == ["region save"]
     with pytest.raises(ValueError):
         rs.write_commands("region", {"op": "put", "name": "bad name; reboot"})
+
+
+def test_default_scope():
+    assert rs.parse_reply("default_scope", " default scope is #sa") == "#sa"
+    assert rs.parse_reply("default_scope", " default scope is <null>") is None
+    with pytest.raises(rs.ReplyError):
+        rs.parse_reply("default_scope", "Err - ??")  # firmware before 1.15
+    assert rs.write_commands("region", {"op": "default", "name": "#sa"}) == ["region default #sa"]
+    assert rs.write_commands("region", {"op": "default", "name": ""}) == ["region default <null>"]

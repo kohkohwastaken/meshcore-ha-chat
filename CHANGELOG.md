@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.4
+
+- **Regions keep their nesting**: the General card now reads e.g. "#uk › #wales › #sa, #carmarthen", with blocked regions marked.
+- **Default scope**: shown in General and editable in the region editor (the region stamped on the repeater's own adverts; firmware 1.15+). Older firmware says it isn't supported.
+- **Names with #**: regions are shown as people write them (#sa). The unused *Home* column is gone; * now reads "messages with no region".
+
 ## 0.4.14-beta.3
 
 - **Edit says what it's waiting for.** Clicking *Edit* on a repeater's radio or location settings opens the window straight away with "Asking Hilltop RPT for its current settings · 4 of 6"; the form appears once it has answered. Cancel stops waiting; failures are explained in the same window.

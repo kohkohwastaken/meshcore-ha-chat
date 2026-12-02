@@ -14,7 +14,7 @@ import {
   type RepeaterCache, type RepeaterKey, type RepeaterGroup, type MeshAllowance, type RepeaterReply,
 } from '../api';
 import {
-  ago, every, describeDrift, describeRegions, driftFromAdvert, radioFormErrors, sameRadio, allowanceSummary, BANDWIDTHS,
+  ago, every, describeDrift, describeRegions, hashName, driftFromAdvert, radioFormErrors, sameRadio, allowanceSummary, BANDWIDTHS,
   type RadioForm, type RadioSettings,
 } from '../utils/repeater';
 import './node-summary';
@@ -23,16 +23,16 @@ import './location-map';
 const GROUP_KEYS: Record<RepeaterGroup, RepeaterKey[]> = {
   radio: ['radio', 'tx', 'repeat', 'advert_interval', 'flood_advert_interval', 'flood_max'],
   location: ['lat', 'lon', 'gps', 'gps_advert'],
-  general: ['board', 'power', 'boot', 'region', 'owner'],
+  general: ['board', 'power', 'boot', 'region', 'default_scope', 'owner'],
   clock: ['clock'],
 };
 const GROUP_LABEL: Record<RepeaterGroup, string> = { radio: 'radio settings', location: 'location', general: 'general', clock: 'clock' };
 
 type RegionRow = { name: string; depth: number; home: boolean; flood: boolean; parent: string };
-type RegionOp = { op: 'put' | 'remove' | 'allowf' | 'denyf' | 'home'; name: string; parent?: string; label: string };
+type RegionOp = { op: 'put' | 'remove' | 'allowf' | 'denyf' | 'home' | 'default'; name: string; parent?: string; label: string };
 type Editor =
   | { kind: 'loading'; title: string; failed: boolean }
-  | { kind: 'region'; step: 'form' | 'saving' | 'done'; rows: RegionRow[]; ops: RegionOp[]; newName: string; newParent: string; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string }
+  | { kind: 'region'; step: 'form' | 'saving' | 'done'; rows: RegionRow[]; ops: RegionOp[]; def: string | null; defCur: string | null; defSupported: boolean; newName: string; newParent: string; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string }
   | { kind: 'radio'; step: 'form' | 'review' | 'saving' | 'done'; form: RadioForm; cur: RadioForm; ack: boolean; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string; errors?: string[] }
   | { kind: 'location'; step: 'form' | 'saving' | 'done'; src: 'gps' | 'manual'; share: boolean; lat: string; lon: string; cur: { src: 'gps' | 'manual'; share: boolean; lat: number; lon: number }; gpsAvail: boolean; log: Array<[string, 'run' | 'ok' | 'fail']>; note?: string };
 
@@ -351,6 +351,8 @@ export class RepeaterView extends LitElement {
         ${this._row('Last start', boot ? boot.start ?? html`<span class="dash">not reported</span>` : undefined)}
         ${this._row('Last shutdown', boot ? (boot.stop ? html`${boot.stop}${/low.?volt/i.test(boot.stop) ? html` <span class="badge warn">battery ran flat</span>` : nothing}` : html`<span class="dash">not reported</span>`) : undefined)}
         ${this._row('Regions', html`${this._v('region') ? html`<span title=${String(this._v('region'))}>${describeRegions(String(this._v('region'))).summary || this._v('region')}</span>` : html`<span class="dash">—</span>`}${this._admin ? html` <button class="b" style="padding:1px 8px" ?disabled=${this._busy} title="Reads the regions first (1 message)" @click=${this._editRegions}>✏️</button>` : nothing}`, 'Which areas this repeater serves. "All traffic" means no regions are set up, so it repeats everything. Hover the value to see the raw setting.')}
+        ${this._row('Default scope', this._at('default_scope') !== undefined ? (this._v('default_scope') ? hashName(String(this._v('default_scope'))) : 'None') : undefined,
+          'The region stamped on messages this repeater sends itself (its adverts). Needs firmware 1.15 or newer.')}
         ${this._row('Owner info', this._v('owner') ? `"${this._v('owner')}"` : undefined)}
         ${this._row('Logged-in users', !this._admin ? html`<span class="dash">admins only</span>` : users ? html`<button class="link" @click=${() => { this._dialog = 'users'; }}>${users.length} (${users.filter((u) => u.role === 'admin').length} admin)</button>` : html`<span class="dash">— press Refresh status</span>`,
           'Clients that have logged in with read-only, read-write or admin rights. Guests are never listed. Only admins are kept after it restarts. Fetched with Refresh status; not a message.')}
@@ -447,12 +449,7 @@ export class RepeaterView extends LitElement {
   };
 
   private _regionRows(raw: string): RegionRow[] {
-    const { regions } = describeRegions(raw);
-    const stack: string[] = [];
-    return regions.map((r) => {
-      stack[r.depth] = r.name;
-      return { ...r, parent: r.depth > 0 ? stack[r.depth - 1] : '' };
-    });
+    return describeRegions(raw).regions.map((r) => ({ ...r }));
   }
 
   private _editRegions = async () => {
@@ -468,9 +465,14 @@ export class RepeaterView extends LitElement {
         return;
       }
       this._local('region', r.value);
+      this._prog = html`<span class="spin"></span> Asking ${this.device.name} for its default scope · 2 of 2`;
+      const d = await this._send('default scope', () => repeaterGet(this.hass!, this.device.pubkey_prefix.slice(0, 12), 'default_scope', this._entry()));
+      const defSupported = d.value !== undefined;
+      if (defSupported) this._local('default_scope', d.value);
       this._prog = '';
       if (this._editor?.kind !== 'loading') return;
-      this._editor = { kind: 'region', step: 'form', rows: this._regionRows(String(r.value)), ops: [], newName: '', newParent: '*', log: [] };
+      const def = defSupported ? (d.value as string | null) : null;
+      this._editor = { kind: 'region', step: 'form', rows: this._regionRows(String(r.value)), ops: [], newName: '', newParent: '*', log: [], def, defCur: def, defSupported };
     } finally { this._busy = false; this._notify(); }
   };
 
@@ -481,10 +483,12 @@ export class RepeaterView extends LitElement {
     ed.step = 'saving'; ed.log = []; this._busy = true; this.requestUpdate();
     try {
       const steps: Array<[string, () => Promise<RepeaterReply>]> = ed.ops.map((o) => [o.label, () => repeaterSet(this.hass!, p, 'region', { op: o.op, name: o.name, parent: o.parent }, e)]);
+      if (ed.defSupported && ed.def !== ed.defCur) steps.push([`default scope ${ed.def ? hashName(ed.def) : 'none'}`, () => repeaterSet(this.hass!, p, 'region', { op: 'default', name: ed.def ?? '' }, e)]);
       steps.push(['save (so it survives a reboot)', () => repeaterSet(this.hass!, p, 'region', { op: 'save' }, e)]);
       if (!(await this._runSteps(steps))) return;
       const r = await this._send('regions', () => repeaterGet(this.hass!, p, 'region', e));
       if (r.value !== undefined) this._local('region', r.value);
+      if (ed.defSupported && ed.def !== ed.defCur) this._local('default_scope', ed.def);
       ed.note = 'Saved. The regions were read back from the repeater.';
       ed.step = 'done';
     } finally { this._busy = false; this._notify(); this.requestUpdate(); }
@@ -610,32 +614,36 @@ export class RepeaterView extends LitElement {
       return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
         <h3>Edit regions · ${this.device.name}</h3>
         <p class="note">Regions let a repeater only pass on flood messages scoped to certain areas. <b>*</b> is everything else (messages with no region). Blocking floods for a region stops ${this.device.name} repeating them.</p>
-        <table><thead><tr><th>Region</th><th>Floods</th><th>Home</th><th></th></tr></thead><tbody>
+        <table><thead><tr><th>Region</th><th>Floods</th><th></th></tr></thead><tbody>
           ${ed.rows.map((r) => html`<tr>
-            <td style="padding-left:${6 + r.depth * 16}px">${r.name === '*' ? html`<b>*</b> <span class="note">everything else</span>` : r.name}</td>
-            <td><select class="in" style="margin:0;width:auto" @change=${(e: Event) => { const allow = (e.target as HTMLSelectElement).value === 'on'; r.flood = allow; add({ op: allow ? 'allowf' : 'denyf', name: r.name, label: `${allow ? 'repeat' : 'block'} floods for ${r.name}` }); }}>
+            <td style="padding-left:${6 + r.depth * 16}px">${r.name === '*' ? html`<b>*</b> <span class="note">messages with no region</span>` : hashName(r.name)}</td>
+            <td><select class="in" style="margin:0;width:auto" @change=${(e: Event) => { const allow = (e.target as HTMLSelectElement).value === 'on'; r.flood = allow; add({ op: allow ? 'allowf' : 'denyf', name: r.name, label: `${allow ? 'repeat' : 'block'} floods for ${hashName(r.name)}` }); }}>
               <option value="on" ?selected=${r.flood}>Repeated</option><option value="off" ?selected=${!r.flood}>Blocked</option></select></td>
-            <td><input type="radio" name="home" .checked=${r.home} @change=${() => { ed.rows.forEach((x) => { x.home = x === r; }); add({ op: 'home', name: r.name, label: `make ${r.name} home` }); }}></td>
             <td>${r.name !== '*' ? html`<button class="b" style="padding:1px 8px" ?disabled=${hasKids(r.name)} title=${hasKids(r.name) ? 'Remove the regions inside it first' : 'Remove'}
-              @click=${() => { ed.rows = ed.rows.filter((x) => x !== r); add({ op: 'remove', name: r.name, label: `remove ${r.name}` }); }}>✕</button>` : nothing}</td></tr>`)}
+              @click=${() => { ed.rows = ed.rows.filter((x) => x !== r); add({ op: 'remove', name: r.name, label: `remove ${hashName(r.name)}` }); if (ed.def && ed.def.replace(/^#/, '') === r.name.replace(/^#/, '')) { ed.def = null; } }}>✕</button>` : nothing}</td></tr>`)}
         </tbody></table>
         <div class="grid2" style="margin-top:10px;align-items:end">
           <label class="f">New region<input class="in" placeholder="e.g. kent" .value=${ed.newName} @input=${(e: Event) => { ed.newName = (e.target as HTMLInputElement).value.trim(); upd(); }}></label>
           <label class="f">Inside<select class="in" @change=${(e: Event) => { ed.newParent = (e.target as HTMLSelectElement).value; upd(); }}>
-            <option value="*" ?selected=${ed.newParent === '*'}>* (top level)</option>${named.map((r) => html`<option value=${r.name} ?selected=${ed.newParent === r.name}>${r.name}</option>`)}</select></label>
+            <option value="*" ?selected=${ed.newParent === '*'}>* (top level)</option>${named.map((r) => html`<option value=${r.name} ?selected=${ed.newParent === r.name}>${hashName(r.name)}</option>`)}</select></label>
         </div>
         <div class="actions"><button class="b" ?disabled=${!valid} @click=${() => {
           const parent = ed.rows.find((r) => r.name === ed.newParent);
           const depth = parent ? parent.depth + 1 : 1;
           const at = parent ? ed.rows.indexOf(parent) + 1 : ed.rows.length;
-          ed.rows = [...ed.rows.slice(0, at), { name: ed.newName, depth, home: false, flood: true, parent: ed.newParent }, ...ed.rows.slice(at)];
-          add({ op: 'put', name: ed.newName, parent: ed.newParent, label: `add ${ed.newName}${ed.newParent !== '*' ? ` inside ${ed.newParent}` : ''}` });
+          ed.rows = [...ed.rows.slice(0, at), { name: ed.newName.replace(/^#/, ''), depth, home: false, flood: true, parent: ed.newParent }, ...ed.rows.slice(at)];
+          add({ op: 'put', name: ed.newName, parent: ed.newParent, label: `add ${hashName(ed.newName.replace(/^#/, ''))}${ed.newParent !== '*' ? ` inside ${hashName(ed.newParent)}` : ''}` });
           ed.newName = ''; upd(); }}>Add region</button>
           <span class="note">Letters, numbers, - _ . (up to 30). New regions repeat floods.</span></div>
-        ${ed.ops.length ? html`<p class="note"><b>To send (${ed.ops.length + 1} messages):</b> ${ed.ops.map((o) => o.label).join(' · ')} · then save</p>` : nothing}
+        ${ed.defSupported ? html`<label class="f" style="margin-top:12px">Default scope<span class="i" title="The region stamped on messages ${this.device.name} sends itself (its adverts). Local guides often use their area here, e.g. #sa.">i</span>
+            <select class="in" @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; ed.def = v || null; upd(); }}>
+              <option value="" ?selected=${!ed.def}>None</option>
+              ${named.map((r) => html`<option value=${r.name} ?selected=${!!ed.def && ed.def.replace(/^#/, '') === r.name.replace(/^#/, '')}>${hashName(r.name)}</option>`)}</select></label>`
+          : html`<p class="note">Default scope needs firmware 1.15 or newer.</p>`}
+        ${(() => { const n = ed.ops.length + (ed.def !== ed.defCur ? 1 : 0); return n ? html`<p class="note"><b>To send (${n + 1} messages):</b> ${[...ed.ops.map((o) => o.label), ...(ed.def !== ed.defCur ? [`default scope ${ed.def ? hashName(ed.def) : 'none'}`] : [])].join(' · ')} · then save</p>` : nothing; })()}
         ${ed.rows.find((r) => r.name === '*' && !r.flood) ? html`<div class="warnbox">With <b>*</b> blocked, ${this.device.name} won't repeat floods that have no region, which is most messages today.</div>` : nothing}
         <div class="actions" style="justify-content:flex-end"><button class="b" @click=${close}>Cancel</button>
-          <button class="p" ?disabled=${!ed.ops.length} @click=${() => this._saveRegions()}>Save</button></div>
+          <button class="p" ?disabled=${!ed.ops.length && ed.def === ed.defCur} @click=${() => this._saveRegions()}>Save</button></div>
       </dialog>`;
     }
     if (ed.kind === 'location') {
