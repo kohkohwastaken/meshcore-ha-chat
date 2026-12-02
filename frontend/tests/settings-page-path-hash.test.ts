@@ -40,20 +40,24 @@ async function mount(mode: number | null | undefined) {
     hardware_model: 'LILYGO',
     pubkey: 'test',
     max_channels: 8,
+    frequency: 869.618, bandwidth: 62.5, spreading_factor: 8, coding_rate: 8, tx_power: 22,
     path_hash_mode: mode,
   };
 
   page._loading = false;
   document.body.appendChild(page);
   await page.updateComplete;
+  return page;
+}
 
-  const label = Array.from(
-    page.shadowRoot!.querySelectorAll('label')
-  ).find(el => el.textContent?.trim() === 'Path Hash Mode');
-
-  const select = label?.parentElement?.querySelector('select');
+/** Open the radio Edit window and return its Path hash mode select. */
+async function openEdit(): Promise<HTMLSelectElement> {
+  (page as unknown as { _openRadioEdit: () => void })._openRadioEdit();
+  await page.updateComplete;
+  const label = Array.from(page.shadowRoot!.querySelectorAll('dialog label'))
+    .find((el) => el.textContent?.trim().startsWith('Path hash mode'));
+  const select = label?.querySelector('select');
   expect(select).toBeTruthy();
-
   return select as HTMLSelectElement;
 }
 
@@ -62,40 +66,33 @@ describe('Path Hash Mode', () => {
     [0, '0'],
     [1, '1'],
     [2, '2'],
-    [null, ''],
-    [undefined, ''],
-  ])('selects correct option for mode %s', async (mode, expected) => {
-    const select = await mount(mode);
-
+  ])('the edit window selects mode %s', async (mode, expected) => {
+    await mount(mode);
+    const select = await openEdit();
     const selected = select.querySelectorAll('option[selected]');
-
     expect(selected).toHaveLength(1);
     expect(selected[0]?.getAttribute('value')).toBe(expected);
-
-    if (mode === null || mode === undefined) {
-      expect(selected[0]?.textContent?.trim()).toBe(
-        'Unknown (unavailable)'
-      );
-    }
   });
 
-  it('does not invent a value when mode is unknown', async () => {
-    const select = await mount(null);
-
-    expect(page._editValues['path_hash_mode']).toBeUndefined();
-
-    const apply = Array.from(
-      page.shadowRoot!.querySelectorAll('button')
-    ).find(b => b.textContent?.includes('Apply Radio Settings'));
-
-    expect(apply?.disabled).toBe(true);
-
+  it.each([null, undefined])('shows Unknown for mode %s and invents nothing', async (mode) => {
+    await mount(mode);
+    const select = await openEdit();
+    const selected = select.querySelectorAll('option[selected]');
+    expect(selected).toHaveLength(1);
+    expect(selected[0]?.textContent?.trim()).toBe('Unknown');
+    const ed = (page as unknown as { _cEdit: { form: { path_hash_mode: number | null } } })._cEdit;
+    expect(ed.form.path_hash_mode).toBeNull();
     select.value = '1';
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await page.updateComplete;
+    expect((page as unknown as { _cEdit: { form: { path_hash_mode: number | null } } })._cEdit.form.path_hash_mode).toBe(1);
+  });
 
-    expect(page._editValues['path_hash_mode']).toBe(1);
-    expect(apply?.disabled).toBe(false);
+  it('the card shows the mode read-only, with an Edit button', async () => {
+    await mount(1);
+    const text = page.shadowRoot!.textContent ?? '';
+    expect(text).toContain('1 - 2 byte');
+    expect(Array.from(page.shadowRoot!.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Edit')).toBe(true);
   });
 
   it('saves only explicit edits to the selected radio', async () => {

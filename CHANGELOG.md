@@ -2,6 +2,13 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.1
+
+**Companion: Edit → Review → Confirm**, like repeaters:
+- **Radio transmission settings** are shown read-only with an **Edit** button. The edit window marks changed fields; *Review changes* lists Now → New. Changing frequency, bandwidth, SF or CR warns that your radio leaves the current mesh and needs a tick before *Save*. Limits match the firmware (SF 5–12, TX power 1–30 dBm).
+- **Location** shows the position and source, with **Edit**: Manual (type it or drop a pin on the larger map) or GPS; the last manual spot is filled in when switching back from GPS.
+- The always-editable fields and Apply buttons are gone; Edit buttons sit at the bottom of both cards.
+
 ## 0.4.14
 
 Full release of the 0.4.14 betas (beta.1 to beta.11). Highlights:

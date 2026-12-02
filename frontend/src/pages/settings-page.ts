@@ -18,6 +18,7 @@ import '../components/node-summary';
 import { attachDialogA11y } from '../utils/dialog-a11y';
 import type { CompanionDeviceDescriptor } from '../components/node-summary';
 import { panelStyles } from '../styles';
+import { BANDWIDTHS } from '../utils/repeater';
 import { loadMeshcoreEntityRegistry, type EntityInfo } from '../utils/classify-entity';
 
 interface ConfirmAction {
@@ -84,6 +85,8 @@ const IDENTITY_FLOW_STEP_ORDER: ReadonlyArray<{
 /**
  * Full settings page with multiple collapsible sections and companion device card at top
  */
+interface CompRadio { frequency: number; bandwidth: number; spreading_factor: number; coding_rate: number; tx_power: number; path_hash_mode: number | null }
+
 @customElement('meshcore-settings-page')
 export class SettingsPage extends LitElement {
   @property({ type: Object }) hass?: HomeAssistant;
@@ -95,12 +98,16 @@ export class SettingsPage extends LitElement {
   @state() private _loading = true;
   @state() private _error: string | null = null;
   @state() private _editValues: Record<string, unknown> = {};
+  /** Edit → Review → Confirm for the radio and location cards. */
+  @state() private _cEdit:
+    | { kind: 'radio'; step: 'form' | 'review' | 'saving'; form: CompRadio; cur: CompRadio; ack: boolean; errors: string[] }
+    | { kind: 'location'; step: 'form' | 'saving'; src: 'manual' | 'gps'; lat: string; lon: string; err: string }
+    | null = null;
   @state() private _saving = false;
   private _deviceConfigGeneration = 0;
   @state() private _commandDialogOpen = false;
   @state() private _confirmAction: ConfirmAction | null = null;
   @state() private _confirmDialogOpen = false;
-  @state() private _locationSource: 'gps' | 'manual' | 'ha_location' = 'manual';
   @state() private _importKeyValue = '';
   // Exported private key: held only while the Key Management dialog is open.
   @state() private _exportedKey = '';
@@ -193,6 +200,31 @@ export class SettingsPage extends LitElement {
   static styles = [
     panelStyles,
     css`
+    .c-row { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--divider-color); font-size: 13px; }
+    .c-row span { color: var(--secondary-text-color); }
+    .c-row b { margin-left: auto; font-weight: 500; text-align: right; }
+    .c-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .c-card { display: flex; flex-direction: column; }
+    .c-card > .c-actions { margin-top: auto; padding-top: 14px; }
+    .c-btn { background: none; border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 6px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+    .c-btn:disabled { opacity: .45; cursor: default; }
+    .c-btn.primary { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 600; }
+    .c-btn.danger { background: var(--error-color, #f44336); border-color: var(--error-color, #f44336); color: #fff; font-weight: 600; }
+    dialog.cdlg { background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: 14px; padding: 18px 20px; width: min(600px, calc(100vw - 32px)); max-height: 92vh; overflow: auto; box-sizing: border-box; }
+    dialog.cdlg::backdrop { background: rgba(0,0,0,.55); }
+    dialog.cdlg h3 { margin: 0 0 10px; }
+    .c-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+    .c-f { display: block; font-size: 12.5px; color: var(--secondary-text-color); }
+    .c-in { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 6px; padding: 7px 9px; font: inherit; }
+    .c-in.changed { border-color: var(--warning-color, #ff9800); }
+    .c-note { font-size: 12.5px; color: var(--secondary-text-color); }
+    .c-err { font-size: 12.5px; color: var(--error-color, #f44336); }
+    .c-warn { background: rgba(255,152,0,.12); color: var(--warning-color, #ff9800); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; }
+    .c-errbox { background: rgba(244,67,54,.12); color: var(--error-color, #f44336); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-top: 10px; }
+    .c-ack { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 13px; }
+    .c-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .c-tbl td, .c-tbl th { padding: 6px; border-bottom: 1px solid var(--divider-color); text-align: left; }
+    .c-tbl th { color: var(--secondary-text-color); font-weight: 500; font-size: 12px; }
     .loc-card-map {
       margin-bottom: 8px;
     }
@@ -851,6 +883,8 @@ export class SettingsPage extends LitElement {
   }
 
   updated(changedProperties: Map<string, unknown>) {
+    const dlg = this.renderRoot.querySelector('dialog.cdlg') as HTMLDialogElement | null;
+    if (dlg && !dlg.open) { try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); } }
     if (changedProperties.has('config')) {
       const previous = changedProperties.get('config') as PanelConfig | undefined;
       if (previous?.entry_id !== this.config?.entry_id) {
@@ -880,10 +914,6 @@ export class SettingsPage extends LitElement {
       const config = await getDeviceConfig(this.hass, entryId);
       if (!current()) return;
       this._deviceConfig = config;
-      // Initialize location source from backend instead of defaulting to 'manual'
-      if (this._deviceConfig?.location_source) {
-        this._locationSource = this._deviceConfig.location_source as 'gps' | 'manual' | 'ha_location';
-      }
     } catch (error) {
       if (!current()) return;
       this._error = `Failed to load device configuration: ${String(error)}`;
@@ -932,17 +962,13 @@ export class SettingsPage extends LitElement {
           </div>
 
           <div class="settings-grid">
-            <div class="device-section">
+            <div class="device-section c-card">
               <div class="card-title">Location</div>
               ${this._renderLocation()}
             </div>
 
-            <div class="device-section">
+            <div class="device-section c-card">
               <div class="card-title">Radio transmission settings</div>
-              <div class="fold-warning">
-                Changing these can take you off the mesh. Everyone you talk to must use the same
-                frequency, bandwidth, spreading factor and coding rate.
-              </div>
               ${this._renderRadioSettings()}
             </div>
           </div>
@@ -1038,6 +1064,7 @@ export class SettingsPage extends LitElement {
       ${this._hiddenSensorsModalKey ? this._renderHiddenSensorsModal() : nothing}
 
       <!-- Identity Flow Modal (streaming progress) -->
+      ${this._renderCompanionEdit()}
       ${this._renderIdentityFlowModal()}
 
       <!-- Rename Success Modal (persistent dialog) -->
@@ -1270,140 +1297,158 @@ export class SettingsPage extends LitElement {
 
   private _renderRadioSettings() {
     if (!this._deviceConfig) return;
-
-    const changed = this._hasChanges('radio-settings', [
-      'tx_power',
-      'frequency',
-      'bandwidth',
-      'spreading_factor',
-      'coding_rate',
-      'path_hash_mode',
-    ]);
-
-    const currentPathHashMode =
-      this._editValues['path_hash_mode'] ??
-      this._deviceConfig.path_hash_mode;
-
-    const validPathHashMode =
-      typeof currentPathHashMode === 'number' &&
-      [0, 1, 2].includes(currentPathHashMode);
-
+    const c = this._deviceConfig;
+    const phm = typeof c.path_hash_mode === 'number' && [0, 1, 2].includes(c.path_hash_mode) ? `${c.path_hash_mode} - ${c.path_hash_mode + 1} byte` : 'Unknown';
+    const row = (k: string, v: unknown) => html`<div class="c-row"><span>${k}</span><b>${v ?? '—'}</b></div>`;
     return html`
-      <div class="section-row">
-        <div class="form-group-inline">
-          <label class="form-label">TX Power (dBm)</label>
-          <input
-            type="number"
-            class="form-input"
-            min="2"
-            max="22"
-            .value=${String(this._editValues['tx_power'] ?? this._deviceConfig.tx_power ?? 17)}
-            @input=${(e: Event) => {
-              this._editValues['tx_power'] = Number((e.target as HTMLInputElement).value);
-            }}
-          />
-        </div>
-        <div class="form-group-inline">
-          <label class="form-label">Frequency (MHz)</label>
-          <input
-            type="number"
-            class="form-input"
-            step="0.001"
-            .value=${String(this._editValues['frequency'] ?? this._deviceConfig.frequency ?? 906.875)}
-            @input=${(e: Event) => {
-              this._editValues['frequency'] = Number((e.target as HTMLInputElement).value);
-            }}
-          />
-        </div>
-      </div>
-
-      <div class="section-row">
-        <div class="form-group-inline">
-          <label class="form-label">Bandwidth (kHz)</label>
-          <select
-            class="form-select"
-            @change=${(e: Event) => {
-              this._editValues['bandwidth'] = Number((e.target as HTMLSelectElement).value);
-            }}>
-            ${[7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500].map((bw) => {
-              const current = this._editValues['bandwidth'] ?? this._deviceConfig!.bandwidth ?? 250;
-              return html`<option value=${bw} ?selected=${Number(current) === bw}>${bw}</option>`;
-            })}
-          </select>
-        </div>
-        <div class="form-group-inline">
-          <label class="form-label">Spreading Factor</label>
-          <select
-            class="form-select"
-            @change=${(e: Event) => {
-              this._editValues['spreading_factor'] = Number((e.target as HTMLSelectElement).value);
-            }}>
-            ${[7, 8, 9, 10, 11, 12].map((sf) => {
-              const current = this._editValues['spreading_factor'] ?? this._deviceConfig!.spreading_factor ?? 11;
-              return html`<option value=${sf} ?selected=${Number(current) === sf}>${sf}</option>`;
-            })}
-          </select>
-        </div>
-      </div>
-
-      <div class="section-row">
-        <div class="form-group-inline">
-          <label class="form-label">Coding Rate</label>
-          <select
-            class="form-select"
-            @change=${(e: Event) => {
-              this._editValues['coding_rate'] = Number((e.target as HTMLSelectElement).value);
-            }}>
-            ${[5, 6, 7, 8].map((cr) => {
-              const current = this._editValues['coding_rate'] ?? this._deviceConfig!.coding_rate ?? 5;
-              return html`<option value=${cr} ?selected=${Number(current) === cr}>${cr}</option>`;
-            })}
-          </select>
-        </div>
-        <div class="form-group-inline">
-          <label class="form-label">Path Hash Mode</label>
-          <select
-            class="form-select"
-            @change=${(e: Event) => {
-              const value = (e.target as HTMLSelectElement).value;
-              if (value === '') return;
-
-              this._editValues = {
-                ...this._editValues,
-                path_hash_mode: Number(value),
-              };
-            }}>
-            <option value="" disabled ?selected=${!validPathHashMode}>
-	      Unknown (unavailable)
-            </option>
-	    <option
-	      value="0"
-	      ?selected=${validPathHashMode && currentPathHashMode === 0}
-	    >0 - 1 byte</option>
-	    <option
-	      value="1"
-	      ?selected=${validPathHashMode && currentPathHashMode === 1}
-	    >1 - 2 byte</option>
-	    <option
-	      value="2"
-	      ?selected=${validPathHashMode && currentPathHashMode === 2}
-	    >2 - 3 byte</option>
-          </select>
-        </div>
-      </div>
-
-      <button
-        class="apply-button"
-        style="width: 100%; margin-top: 12px;"
-        ?disabled=${!changed || this._saving}
-        @click=${() => this._handleApply('radio-settings')}>
-        ${this._saving ? 'Applying...' : 'Apply Radio Settings'}
-      </button>
-
-      <div style="margin-top: 12px; padding: 8px; background: rgba(0, 0, 0, 0.02); border-radius: 6px; font-size: 12px; color: var(--secondary-text-color);">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style="vertical-align: -2px; margin-right: 4px;"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>Radio changes require device reboot to take effect
-      </div>
+      ${row('Frequency (MHz)', c.frequency)}${row('Bandwidth (kHz)', c.bandwidth)}
+      ${row('Spreading factor', c.spreading_factor)}${row('Coding rate', c.coding_rate)}
+      ${row('TX power (dBm)', c.tx_power)}${row('Path hash mode', phm)}
+      <div class="c-actions"><button class="c-btn" ?disabled=${this._saving} @click=${this._openRadioEdit}>Edit</button></div>
     `;
+  }
+
+  private _compRadio(): CompRadio | null {
+    const c = this._deviceConfig;
+    if (!c || c.frequency == null || c.bandwidth == null || c.spreading_factor == null || c.coding_rate == null || c.tx_power == null) return null;
+    return { frequency: Number(c.frequency), bandwidth: Number(c.bandwidth), spreading_factor: Number(c.spreading_factor), coding_rate: Number(c.coding_rate),
+      tx_power: Number(c.tx_power), path_hash_mode: typeof c.path_hash_mode === 'number' ? c.path_hash_mode : null };
+  }
+
+  private _openRadioEdit = () => {
+    const cur = this._compRadio();
+    if (!cur) { this._showStatusMessage("Your radio didn't report all its radio settings yet. Try again in a moment.", 'error'); return; }
+    this._cEdit = { kind: 'radio', step: 'form', form: { ...cur }, cur, ack: false, errors: [] };
+  };
+
+  private _openLocationEdit = () => {
+    const c = this._deviceConfig;
+    if (!c) return;
+    const src = (c.location_source === 'gps' ? 'gps' : 'manual') as 'manual' | 'gps';
+    const remembered = this._rememberedManual();
+    const lat = src === 'manual' ? c.latitude : remembered?.[0];
+    const lon = src === 'manual' ? c.longitude : remembered?.[1];
+    this._cEdit = { kind: 'location', step: 'form', src, lat: lat != null ? String(lat) : '', lon: lon != null ? String(lon) : '', err: '' };
+  };
+
+  private async _saveCompanionRadio() {
+    const ed = this._cEdit;
+    if (!ed || ed.kind !== 'radio' || !this.hass) return;
+    const settings: Record<string, unknown> = {};
+    for (const k of Object.keys(ed.form) as Array<keyof CompRadio>) if (ed.form[k] !== ed.cur[k] && ed.form[k] !== null) settings[k] = ed.form[k];
+    this._cEdit = { ...ed, step: 'saving' };
+    this._saving = true;
+    try {
+      const result = await setDeviceConfig(this.hass, settings, this.config?.entry_id);
+      if (!result.success) { this._showStatusMessage('Save failed', 'error'); this._cEdit = { ...ed, step: 'review' }; return; }
+      this._deviceConfig = { ...this._deviceConfig!, ...settings };
+      this._cEdit = null;
+      this._showStatusMessage('Radio settings saved. Frequency, bandwidth, SF and CR take effect after your radio restarts.', 'success');
+    } catch (error) {
+      this._showStatusMessage(`Error: ${String(error)}`, 'error');
+      this._cEdit = { ...ed, step: 'review' };
+    } finally { this._saving = false; }
+  }
+
+  private async _saveCompanionLocation() {
+    const ed = this._cEdit;
+    if (!ed || ed.kind !== 'location' || !this.hass || !this._deviceConfig) return;
+    const lat = Number(ed.lat), lon = Number(ed.lon);
+    if (ed.src === 'manual' && (ed.lat === '' || ed.lon === '' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)) {
+      this._cEdit = { ...ed, err: 'Enter a valid latitude (−90 to 90) and longitude (−180 to 180), or drop a pin.' };
+      return;
+    }
+    this._cEdit = { ...ed, step: 'saving', err: '' };
+    this._saving = true;
+    try {
+      if (ed.src === 'manual') {
+        const r = await setDeviceConfig(this.hass, { latitude: lat, longitude: lon }, this.config?.entry_id);
+        if (!r.success) { this._cEdit = { ...ed, step: 'form', err: 'Failed to save the coordinates.' }; return; }
+        this._rememberManual(lat, lon);
+      }
+      const sr = await setLocationSource(this.hass, ed.src, this.config?.entry_id);
+      if (!sr.success) { this._cEdit = { ...ed, step: 'form', err: 'Failed to change the location source.' }; return; }
+      await this._loadDeviceConfig();
+      this._cEdit = null;
+      this._showStatusMessage('Location saved. Other radios see it after your next advert.', 'success');
+    } catch (error) {
+      this._cEdit = { ...ed, step: 'form', err: `Error: ${String(error)}` };
+    } finally { this._saving = false; }
+  }
+
+  private _compRadioErrors(f: CompRadio): string[] {
+    const e: string[] = [];
+    if (!(f.frequency >= 150 && f.frequency <= 2500)) e.push('Frequency must be 150–2500 MHz');
+    if (!BANDWIDTHS.some((b) => Math.abs(b - f.bandwidth) < 0.01)) e.push('Pick a bandwidth from the list');
+    if (!(f.spreading_factor >= 5 && f.spreading_factor <= 12)) e.push('Spreading factor must be 5–12');
+    if (!(f.coding_rate >= 5 && f.coding_rate <= 8)) e.push('Coding rate must be 5–8');
+    if (!(f.tx_power >= 1 && f.tx_power <= 30)) e.push('TX power must be 1–30 dBm (check your board and local limits)');
+    return e;
+  }
+
+  private _renderCompanionEdit() {
+    const ed = this._cEdit;
+    if (!ed) return nothing;
+    const name = this._deviceConfig?.name ?? 'your radio';
+    const close = () => { if (ed.step !== 'saving') this._cEdit = null; };
+    const cancelEv = (e: Event) => { e.preventDefault(); close(); };
+    if (ed.kind === 'location') {
+      const set = (p: Partial<typeof ed>) => { this._cEdit = { ...ed, ...p }; };
+      const lat = Number(ed.lat), lon = Number(ed.lon);
+      return html`<dialog class="cdlg" @cancel=${cancelEv}>
+        <h3>Edit location · ${name}</h3>
+        <label class="c-f">Location source<select class="c-in" ?disabled=${ed.step === 'saving'} @change=${(e: Event) => set({ src: (e.target as HTMLSelectElement).value as 'manual' | 'gps' })}>
+          <option value="manual" ?selected=${ed.src === 'manual'}>Manual (coordinates below)</option>
+          <option value="gps" ?selected=${ed.src === 'gps'}>GPS (radio's own)</option></select></label>
+        ${ed.src === 'gps' ? html`<p class="c-note">Your radio sets its own position from its GPS. If it has no GPS, its position stays where it was.</p>`
+          : html`<div class="c-grid">
+              <label class="c-f">Latitude<input class="c-in" type="number" step="0.000001" .value=${ed.lat} @input=${(e: Event) => set({ lat: (e.target as HTMLInputElement).value })}></label>
+              <label class="c-f">Longitude<input class="c-in" type="number" step="0.000001" .value=${ed.lon} @input=${(e: Event) => set({ lon: (e.target as HTMLInputElement).value })}></label></div>
+            <meshcore-location-map editable fill .getHass=${() => this.hass} .lat=${Number.isFinite(lat) ? lat : 0} .lon=${Number.isFinite(lon) ? lon : 0} .label=${name}
+              @location-picked=${(e: CustomEvent<{ lat: number; lon: number }>) => set({ lat: e.detail.lat.toFixed(6), lon: e.detail.lon.toFixed(6) })}></meshcore-location-map>
+            <p class="c-note">Open the larger map (⤢) and click to drop the pin.</p>`}
+        ${ed.err ? html`<p class="c-err">${ed.err}</p>` : nothing}
+        <div class="c-actions"><button class="c-btn" ?disabled=${ed.step === 'saving'} @click=${close}>Cancel</button>
+          <button class="c-btn primary" ?disabled=${ed.step === 'saving'} @click=${() => this._saveCompanionLocation()}>${ed.step === 'saving' ? 'Saving…' : 'Save'}</button></div>
+      </dialog>`;
+    }
+    const f = ed.form, c = ed.cur;
+    const NAMES: Record<keyof CompRadio, string> = { frequency: 'Frequency (MHz)', bandwidth: 'Bandwidth (kHz)', spreading_factor: 'Spreading factor', coding_rate: 'Coding rate', tx_power: 'TX power (dBm)', path_hash_mode: 'Path hash mode' };
+    const RADIO: Array<keyof CompRadio> = ['frequency', 'bandwidth', 'spreading_factor', 'coding_rate'];
+    const set = (p: Partial<CompRadio>) => { this._cEdit = { ...ed, form: { ...ed.form, ...p } }; };
+    const cls = (k: keyof CompRadio) => `c-in ${f[k] !== c[k] ? 'changed' : ''}`;
+    if (ed.step === 'form') {
+      const num = (k: keyof CompRadio, step = '1') => html`<label class="c-f">${NAMES[k]}<input class=${cls(k)} type="number" step=${step} .value=${String(f[k] ?? '')} @input=${(e: Event) => set({ [k]: Number((e.target as HTMLInputElement).value) } as Partial<CompRadio>)}></label>`;
+      const sel = (k: keyof CompRadio, opts: Array<number>) => html`<label class="c-f">${NAMES[k]}<select class=${cls(k)} @change=${(e: Event) => set({ [k]: Number((e.target as HTMLSelectElement).value) } as Partial<CompRadio>)}>
+        ${opts.map((o) => html`<option value=${o} ?selected=${Number(f[k]) === o}>${o}</option>`)}</select></label>`;
+      return html`<dialog class="cdlg" @cancel=${cancelEv}>
+        <h3>Edit radio transmission settings · ${name}</h3>
+        <div class="c-warn">Frequency, bandwidth, spreading factor and coding rate must match every radio you talk to. If they don't, you drop off the mesh until they match again.</div>
+        <div class="c-grid">${num('frequency', '0.001')}${sel('bandwidth', BANDWIDTHS)}${sel('spreading_factor', [5, 6, 7, 8, 9, 10, 11, 12])}${sel('coding_rate', [5, 6, 7, 8])}${num('tx_power')}
+          <label class="c-f">${NAMES.path_hash_mode}<select class=${cls('path_hash_mode')} @change=${(e: Event) => set({ path_hash_mode: Number((e.target as HTMLSelectElement).value) })}>
+            ${f.path_hash_mode === null ? html`<option selected disabled>Unknown</option>` : nothing}
+            ${[0, 1, 2].map((v) => html`<option value=${v} ?selected=${f.path_hash_mode === v}>${v} - ${v + 1} byte</option>`)}</select></label></div>
+        ${ed.errors.length ? html`<p class="c-err">${ed.errors.map((x) => html`${x}<br>`)}</p>` : nothing}
+        <div class="c-actions"><button class="c-btn" @click=${close}>Cancel</button>
+          <button class="c-btn primary" @click=${() => {
+            const errs = this._compRadioErrors(f);
+            if (errs.length) { this._cEdit = { ...ed, errors: errs }; return; }
+            if ((Object.keys(f) as Array<keyof CompRadio>).every((k) => f[k] === c[k])) { this._cEdit = null; return; }
+            this._cEdit = { ...ed, step: 'review', ack: false, errors: [] };
+          }}>Review changes</button></div>
+      </dialog>`;
+    }
+    const changed = (Object.keys(NAMES) as Array<keyof CompRadio>).filter((k) => f[k] !== c[k]);
+    const radio = changed.some((k) => RADIO.includes(k));
+    return html`<dialog class="cdlg" @cancel=${cancelEv}>
+      <h3>Confirm changes · ${name}</h3>
+      <table class="c-tbl"><thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead><tbody>
+        ${changed.map((k) => html`<tr><td>${NAMES[k]}</td><td>${c[k] ?? '—'}</td><td><b style=${RADIO.includes(k) ? 'color:var(--warning-color,#ff9800)' : ''}>${f[k]}</b></td></tr>`)}</tbody></table>
+      ${radio ? html`<div class="c-errbox"><b>Your radio leaves the current mesh.</b> You'll only hear radios on the new settings, and every contact and repeater you use must be changed to match. Frequency, bandwidth, SF and CR take effect after your radio restarts.</div>
+        <label class="c-ack"><input type="checkbox" .checked=${ed.ack} @change=${(e: Event) => { this._cEdit = { ...ed, ack: (e.target as HTMLInputElement).checked }; }}> I understand my radio may leave the mesh</label>` : nothing}
+      <div class="c-actions"><button class="c-btn" ?disabled=${ed.step === 'saving'} @click=${() => { this._cEdit = { ...ed, step: 'form' }; }}>Back</button>
+        <button class="c-btn ${radio ? 'danger' : 'primary'}" ?disabled=${(radio && !ed.ack) || ed.step === 'saving'} @click=${() => this._saveCompanionRadio()}>${ed.step === 'saving' ? 'Saving…' : 'Save'}</button></div>
+    </dialog>`;
   }
 
   /** The last manual coordinates for this radio, kept by MeshCore Chat on the
@@ -1439,109 +1484,15 @@ export class SettingsPage extends LitElement {
 
   private _renderLocation() {
     if (!this._deviceConfig) return;
-
-    const isHaLocation = this._locationSource === 'ha_location';
-    const zoneHome = isHaLocation ? this.hass?.states['zone.home'] : null;
-    const sourceChanged = this._locationSource !== (this._deviceConfig.location_source ?? 'manual');
-    const coordsChanged = this._hasChanges('location', ['latitude', 'longitude']);
-    const locationChanged = sourceChanged || coordsChanged;
-    const isManual = this._locationSource === 'manual';
-    const isGps = this._locationSource === 'gps';
-    // Manual: what's being edited, else the radio's coordinates if it's on
-    // manual, else the last manual spot remembered in this browser.
-    const remembered = this._rememberedManual();
-    const radioManual = (this._deviceConfig.location_source ?? 'manual') === 'manual';
-    const manualLat = this._editValues['latitude'] ?? (radioManual ? this._deviceConfig.latitude : remembered?.[0]) ?? '';
-    const manualLon = this._editValues['longitude'] ?? (radioManual ? this._deviceConfig.longitude : remembered?.[1]) ?? '';
-    const displayLat = isHaLocation && zoneHome ? String(zoneHome.attributes.latitude ?? 0) : isGps ? '' : String(manualLat);
-    const displayLon = isHaLocation && zoneHome ? String(zoneHome.attributes.longitude ?? 0) : isGps ? '' : String(manualLon);
-    // The map shows where the radio is: its GPS fix when on GPS.
-    const mapSrcLat = isGps ? this._deviceConfig.latitude : displayLat;
-    const mapSrcLon = isGps ? this._deviceConfig.longitude : displayLon;
-
-    const mapLat = Number(mapSrcLat);
-    const mapLon = Number(mapSrcLon);
+    const c = this._deviceConfig;
+    const src = c.location_source === 'gps' ? 'GPS (radio\'s own)' : (c.location_source as string) === 'ha_location' ? 'Home Assistant zone (no longer offered)' : 'Manual';
+    const lat = Number(c.latitude), lon = Number(c.longitude);
+    const has = Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0);
     return html`
-      ${Number.isFinite(mapLat) && Number.isFinite(mapLon) && (mapLat !== 0 || mapLon !== 0) ? html`
-        <meshcore-location-map class="loc-card-map" fill .getHass=${() => this.hass} .lat=${mapLat} .lon=${mapLon}
-          .label=${this._deviceConfig.name ?? ''} .editable=${this._locationSource === 'manual'}
-          @location-picked=${(e: CustomEvent<{ lat: number; lon: number }>) => {
-            this._editValues['latitude'] = Number(e.detail.lat.toFixed(6));
-            this._editValues['longitude'] = Number(e.detail.lon.toFixed(6));
-            this.requestUpdate();
-          }}></meshcore-location-map>` : nothing}
-      ${this._locationSource === 'manual' ? html`<button class="place-btn" @click=${() => (this.renderRoot.querySelector('.loc-card-map') as unknown as { openLarge?: () => void } | null)?.openLarge?.()}>
-        📍 Drop a pin on the map</button>` : nothing}
-      <div class="section-row">
-        <div class="form-group-inline">
-          <label class="form-label">Latitude</label>
-          <input
-            type="number"
-            class="form-input"
-            step="0.000001"
-            min="-90"
-            max="90"
-            .value=${displayLat}
-            placeholder=${isGps ? 'From GPS' : ''}
-            ?disabled=${!isManual}
-            @input=${(e: Event) => {
-              this._editValues['latitude'] = Number((e.target as HTMLInputElement).value);
-              this.requestUpdate();
-            }}
-          />
-        </div>
-        <div class="form-group-inline">
-          <label class="form-label">Longitude</label>
-          <input
-            type="number"
-            class="form-input"
-            step="0.000001"
-            min="-180"
-            max="180"
-            .value=${displayLon}
-            placeholder=${isGps ? 'From GPS' : ''}
-            ?disabled=${!isManual}
-            @input=${(e: Event) => {
-              this._editValues['longitude'] = Number((e.target as HTMLInputElement).value);
-              this.requestUpdate();
-            }}
-          />
-        </div>
-      </div>
-      ${isHaLocation ? html`
-        <div style="font-size: 11px; color: var(--secondary-text-color); margin-top: -8px; margin-bottom: 8px;">
-          Using coordinates from Home Assistant zone.home
-        </div>
-      ` : ''}
-
-      <div class="section-row">
-        <div class="form-group-inline">
-          <label class="form-label">Location Source</label>
-          <select
-            class="form-select"
-            .value=${this._locationSource}
-            @change=${(e: Event) => {
-              this._locationSource = (e.target as HTMLSelectElement).value as 'gps' | 'manual' | 'ha_location';
-            }}>
-            <option value="manual">Manual (coordinates above)</option>
-            <option value="gps">GPS (device hardware)</option>
-            ${(this._deviceConfig.location_source as string) === 'ha_location'
-              ? html`<option value="ha_location">Home Assistant Zone (no longer offered)</option>`
-              : nothing}
-          </select>
-          <div style="font-size: 11px; color: var(--secondary-text-color); margin-top: 4px;">
-            How the device determines its coordinates
-          </div>
-        </div>
-      </div>
-
-      <button
-        class="apply-button"
-        style="width: 100%; margin-top: 12px;"
-        ?disabled=${!locationChanged || this._saving}
-        @click=${this._applyLocation}>
-        ${this._saving ? 'Applying...' : 'Apply Location Settings'}
-      </button>
+      ${has ? html`<meshcore-location-map fill .getHass=${() => this.hass} .lat=${lat} .lon=${lon} .label=${c.name ?? ''}></meshcore-location-map>` : nothing}
+      <div class="c-row"><span>Location</span><b>${has ? `${lat.toFixed(5)}, ${lon.toFixed(5)}` : 'Not set'}</b></div>
+      <div class="c-row"><span>Location source</span><b>${src}</b></div>
+      <div class="c-actions"><button class="c-btn" ?disabled=${this._saving} @click=${this._openLocationEdit}>Edit</button></div>
     `;
   }
 
@@ -1589,15 +1540,6 @@ export class SettingsPage extends LitElement {
     `;
   }
 
-
-  private _hasChanges(_sectionId: string, keys: string[]): boolean {
-    if (!this._deviceConfig) return false;
-    return keys.some(
-      (key) =>
-        this._editValues[key] !== undefined &&
-        this._editValues[key] !== (this._deviceConfig as Record<string, unknown>)[key],
-    );
-  }
 
   private async _handleApply(sectionId: string) {
     if (!this.hass || !this._deviceConfig) return;
@@ -1734,74 +1676,6 @@ export class SettingsPage extends LitElement {
       }
     } catch (error) {
       this._showStatusMessage(`Error: ${String(error)}`, 'error');
-    }
-  }
-
-  private async _applyLocation() {
-    if (!this.hass || !this._deviceConfig) return;
-    this._saving = true;
-
-    try {
-      // Determine coordinates based on source
-      const coordKeys = ['latitude', 'longitude'];
-      const settings: Record<string, unknown> = {};
-
-      if (this._locationSource === 'ha_location') {
-        // Fetch coordinates from HA zone.home
-        const zoneHome = this.hass.states['zone.home'];
-        if (!zoneHome || zoneHome.attributes.latitude == null || zoneHome.attributes.longitude == null) {
-          this._showStatusMessage('Could not read zone.home coordinates from Home Assistant', 'error');
-          return;
-        }
-        settings['latitude'] = zoneHome.attributes.latitude;
-        settings['longitude'] = zoneHome.attributes.longitude;
-      } else if (this._locationSource === 'manual') {
-        // Manual: the edited coordinates; when switching back from GPS with
-        // no edits, the last manual spot remembered in this browser.
-        const remembered = (this._deviceConfig.location_source ?? 'manual') !== 'manual' ? this._rememberedManual() : null;
-        coordKeys.forEach((key, i) => {
-          const v = this._editValues[key] ?? remembered?.[i];
-          if (v !== undefined) settings[key] = v;
-        });
-        if (settings['latitude'] !== undefined && settings['longitude'] !== undefined) {
-          this._rememberManual(Number(settings['latitude']), Number(settings['longitude']));
-        }
-      }
-      // GPS: the radio sets its own coordinates, so none are sent.
-
-      if (Object.keys(settings).length > 0) {
-        const result = await setDeviceConfig(this.hass, settings, this.config?.entry_id);
-        if (!result.success) {
-          this._showStatusMessage('Failed to save coordinates', 'error');
-          return;
-        }
-        // Optimistically update local device config so fields reflect new values
-        // (self_info on the coordinator may not be refreshed yet)
-        if (this._deviceConfig) {
-          this._deviceConfig = {
-            ...this._deviceConfig,
-            ...settings,
-          };
-        }
-        for (const key of coordKeys) {
-          delete this._editValues[key];
-        }
-        this._editValues = { ...this._editValues };
-      }
-
-      // Apply location source
-      const sourceResult = await setLocationSource(this.hass, this._locationSource, this.config?.entry_id);
-      if (!sourceResult.success) {
-        this._showStatusMessage('Failed to update location source', 'error');
-        return;
-      }
-
-      await this._loadDeviceConfig();
-      this._showStatusMessage('Location settings applied', 'success');
-    } catch (error) {
-      this._showStatusMessage(`Error: ${String(error)}`, 'error');
-    } finally {
-      this._saving = false;
     }
   }
 
