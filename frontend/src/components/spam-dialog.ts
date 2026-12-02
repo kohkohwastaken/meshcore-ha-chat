@@ -44,7 +44,11 @@ export class MeshCoreSpamDialog extends LitElement {
   /** Every chat, for "Applies to" and to name the chats in the preview. */
   @property({ attribute: false }) chats: ScopeChat[] = [];
   @property({ attribute: false }) current?: ScopeChat;
+  /** Where to open. Later moves inside the window are kept in `_v`, so the
+   * page re-rendering (it does on every HA state change) doesn't reset them. */
   @property({ attribute: false }) view: SpamView = { kind: 'settings' };
+  @state() private _v: SpamView = { kind: 'settings' };
+  private _lastView?: SpamView;
 
   @state() private _recent: RecentMsg[] | null = null;
   @state() private _draft?: SpamRule;
@@ -121,10 +125,14 @@ export class MeshCoreSpamDialog extends LitElement {
   `;
 
   protected willUpdate(changed: PropertyValues): void {
-    if (changed.has('view')) {
+    if (changed.has('view') && this.view !== this._lastView) {
+      this._lastView = this.view;
+      this._v = this.view;
+    }
+    if (changed.has('_v')) {
       this._err = '';
       this._dd = null;
-      const v = this.view;
+      const v = this._v;
       if (v.kind === 'rule') {
         this._draft = v.rule ? clone(v.rule) : { id: 0, on: true, name: '', groups: [[newCond()]], scope: { all: true } };
         this._editing = v.rule?.id;
@@ -203,7 +211,7 @@ export class MeshCoreSpamDialog extends LitElement {
     this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message }, bubbles: true, composed: true }));
   }
 
-  private _go(view: SpamView): void { this.view = view; }
+  private _go(view: SpamView): void { this._v = view; }
 
   // ── preview ──
   private _preview(rule: SpamRule) {
@@ -280,7 +288,7 @@ export class MeshCoreSpamDialog extends LitElement {
 
   // ── views ──
   render() {
-    const v = this.view;
+    const v = this._v;
     return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} @cancel=${(e: Event) => { e.preventDefault(); this._close(); }}>
       ${v.kind === 'settings' ? this._renderSettings()
         : v.kind === 'rule' ? this._renderRule()

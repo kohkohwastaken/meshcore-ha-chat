@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.4
+
+- **Fix:** the spam filter's rule editor (and Mark as spam / Not spam) could jump back to the main list every few seconds, losing what you were typing, whenever Home Assistant refreshed the page in the background. That made renaming a rule nearly impossible.
+
 ## 0.4.15-beta.3
 
 - **Fix:** typing in the spam filter, repeater and Companion edit windows could open Home Assistant's own search or command bar (e.g. pressing **E** opened entity search). Key presses now stay in the window; Escape still closes it.
