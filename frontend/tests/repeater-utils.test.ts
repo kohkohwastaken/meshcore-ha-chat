@@ -27,3 +27,12 @@ describe('repeater helpers', () => {
     expect(every(7200)).toBe('every 2 h');
   });
 });
+
+import { describeRegions } from '../src/utils/repeater';
+describe('regions', () => {
+  it('reads the firmware shorthand', () => {
+    expect(describeRegions('*^ F').summary).toBe('All traffic · floods repeated');
+    expect(describeRegions('* F\n uk F\n  kent^ F\n  essex').summary).toBe('uk, kent (home), essex · floods blocked');
+    expect(describeRegions('*\n uk^ F').summary).toBe('uk (home) · other floods blocked');
+  });
+});

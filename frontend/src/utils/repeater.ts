@@ -82,3 +82,20 @@ export function allowanceSummary(a: MeshAllowance | null): string {
   if (a.available >= 1) return `${left} A longer read will pause partway and finish as it tops up. A chat message can still go now.`;
   return `${left} Anything sent now waits until it tops up, including chat messages.`;
 }
+
+/** The firmware's region list ("*^ F", then indented children) in plain words.
+ *  Each line: indent = depth, name, "^" = home region, " F" = floods repeated. */
+export function describeRegions(raw: string): { summary: string; regions: Array<{ name: string; depth: number; home: boolean; flood: boolean }> } {
+  const regions = String(raw || '').split('\n').filter((l) => l.trim()).map((l) => {
+    const depth = l.length - l.trimStart().length;
+    const m = l.trim().match(/^(.*?)(\^)?(\s+F)?$/);
+    return { name: (m?.[1] ?? l.trim()).trim(), depth, home: !!m?.[2], flood: !!m?.[3] };
+  });
+  if (!regions.length) return { summary: '', regions };
+  const named = regions.filter((r) => r.name !== '*');
+  const all = regions.find((r) => r.name === '*');
+  if (!named.length) return { summary: `All traffic · floods ${all?.flood ? 'repeated' : 'blocked'}`, regions };
+  const parts = named.map((r) => `${r.name}${r.home ? ' (home)' : ''}${r.flood ? '' : ' · floods blocked'}`);
+  const other = all && !all.flood ? ' · other floods blocked' : '';
+  return { summary: parts.join(', ') + other, regions };
+}

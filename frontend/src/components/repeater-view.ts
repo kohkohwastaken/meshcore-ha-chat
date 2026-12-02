@@ -14,7 +14,7 @@ import {
   type RepeaterCache, type RepeaterKey, type RepeaterGroup, type MeshAllowance, type RepeaterReply,
 } from '../api';
 import {
-  ago, every, describeDrift, driftFromAdvert, radioFormErrors, sameRadio, allowanceSummary, BANDWIDTHS,
+  ago, every, describeDrift, describeRegions, driftFromAdvert, radioFormErrors, sameRadio, allowanceSummary, BANDWIDTHS,
   type RadioForm, type RadioSettings,
 } from '../utils/repeater';
 import './node-summary';
@@ -95,7 +95,8 @@ export class RepeaterView extends LitElement {
     .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--divider-color); border-top-color: var(--primary-color); border-radius: 50%; animation: r 1s linear infinite; vertical-align: middle; }
     @keyframes r { to { transform: rotate(360deg); } }
     .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; }
-    .dlg { background: var(--card-background-color, #1c1c1c); border-radius: 14px; padding: 18px 20px; width: min(600px, 100%); max-height: 92vh; overflow: auto; }
+    dialog.dlg { background: var(--card-background-color, #1c1c1c); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: 14px; padding: 18px 20px; width: min(600px, calc(100vw - 32px)); max-height: 92vh; overflow: auto; box-sizing: border-box; }
+    dialog.dlg::backdrop { background: rgba(0,0,0,.55); }
     .dlg h3 { margin: 0 0 10px; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     label.f { display: block; font-size: 12.5px; color: var(--secondary-text-color); }
@@ -107,6 +108,13 @@ export class RepeaterView extends LitElement {
     .steps { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
     .steps li { padding: 3px 0; }
   `;
+
+  updated() {
+    const d = this.renderRoot.querySelector('dialog.dlg') as HTMLDialogElement | null;
+    if (d && !d.open) {
+      try { d.showModal(); } catch { d.setAttribute('open', ''); }
+    }
+  }
 
   // ─── values ─────────────────────────────────────────────────────────
 
@@ -338,7 +346,7 @@ export class RepeaterView extends LitElement {
         ${this._row('Solar charging', pw ? (pw.solar === null || pw.solar === undefined ? html`<span class="dash">board can't tell</span>` : pw.solar ? html`<span class="badge ok">Charging</span>` : 'Not charging') : undefined)}
         ${this._row('Last start', boot ? boot.start ?? html`<span class="dash">not reported</span>` : undefined)}
         ${this._row('Last shutdown', boot ? (boot.stop ? html`${boot.stop}${/low.?volt/i.test(boot.stop) ? html` <span class="badge warn">battery ran flat</span>` : nothing}` : html`<span class="dash">not reported</span>`) : undefined)}
-        ${this._row('Regions', this._v('region') ? html`<span class="mono">${this._v('region')}</span>` : undefined)}
+        ${this._row('Regions', this._v('region') ? html`<span title=${String(this._v('region'))}>${describeRegions(String(this._v('region'))).summary || this._v('region')}</span>` : undefined, 'Which areas this repeater serves. "All traffic" means no regions are set up, so it repeats everything. Hover the value to see the raw setting.')}
         ${this._row('Owner info', this._v('owner') ? `"${this._v('owner')}"` : undefined)}
         ${this._row('Logged-in users', !this._admin ? html`<span class="dash">admins only</span>` : users ? html`<button class="link" @click=${() => { this._dialog = 'users'; }}>${users.length} (${users.filter((u) => u.role === 'admin').length} admin)</button>` : html`<span class="dash">— press Refresh status</span>`,
           'Clients that have logged in with read-only, read-write or admin rights. Guests are never listed. Only admins are kept after it restarts. Fetched with Refresh status; not a message.')}
@@ -401,7 +409,11 @@ export class RepeaterView extends LitElement {
     const before = JSON.stringify(this._radioForm());
     if (!(await this._read('radio', 'Reading the current values before editing'))) return;
     const cur = this._radioForm();
-    if (!cur) { this._prog = html`<span class="badge err">incomplete</span> Some settings didn't come back, so editing is off for now.`; return; }
+    if (!cur) {
+      const missing = GROUP_KEYS.radio.filter((k) => this._v(k) === undefined);
+      this._prog = html`<span class="badge err">incomplete</span> ${this.device.name} didn't send ${missing.join(', ')}, so it can't be edited safely yet. Try <b>read again</b>.`;
+      return;
+    }
     if (before !== 'null' && before !== JSON.stringify(cur)) this._prog = html`<span class="badge info">changed</span> These changed since the last read, so you're editing the new values.`;
     if (this.hass && !this._companion) {
       try { this._companion = await getDeviceConfig(this.hass, this._entry()); } catch { /* compared only when known */ }
@@ -495,7 +507,7 @@ export class RepeaterView extends LitElement {
   private _renderDialogs() {
     if (this._dialog === 'allowance') {
       const a = this.allowance;
-      return html`<div class="scrim" @click=${(e: Event) => { if (e.target === e.currentTarget) this._dialog = null; }}><div class="dlg">
+      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
         <h3>What's the message allowance?</h3>
         <p>Everything Home Assistant sends over the mesh goes out on airwaves everyone shares. To stop it hogging them, the MeshCore integration only lets your radio send ${a?.capacity ? html`<b>${a.capacity} messages in a burst</b>` : 'a few messages in a burst'}, then tops it up over time.</p>
         <p><b>What uses it:</b> your chat messages, and commands to repeaters, like reading a settings card (one message per setting) or saving a change.<br>
@@ -503,17 +515,17 @@ export class RepeaterView extends LitElement {
         <div class="warnbox" style="color:inherit;background:rgba(3,169,244,.1)">${allowanceSummary(a)}</div>
         <p class="note">In practice: reading a card or two is fine. Reading several in a row can make your next chat message wait a minute or two. Reads pause rather than fail, and pick up again on their own.</p>
         <div class="actions" style="justify-content:flex-end"><button class="p" @click=${() => { this._dialog = null; }}>Close</button></div>
-      </div></div>`;
+      </dialog>`;
     }
     if (this._dialog === 'users') {
-      return html`<div class="scrim" @click=${(e: Event) => { if (e.target === e.currentTarget) this._dialog = null; }}><div class="dlg">
+      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
         <h3>Logged-in users · ${this.device.name}</h3>
         <table><thead><tr><th>Key (first 6 bytes)</th><th>Rights</th></tr></thead><tbody>
           ${(this.cache.users || []).map((u) => html`<tr><td class="mono">${u.key}</td><td>${({ admin: 'Admin', read_write: 'Read-write', read_only: 'Read-only' } as Record<string, string>)[u.role] ?? u.role}</td></tr>`)}
         </tbody></table>
         <p class="note">Guests aren't listed. Read-only and read-write users are forgotten when ${this.device.name} restarts; admins are kept.</p>
         <div class="actions" style="justify-content:flex-end"><button class="p" @click=${() => { this._dialog = null; }}>Close</button></div>
-      </div></div>`;
+      </dialog>`;
     }
     const ed = this._editor;
     if (!ed) return nothing;
@@ -521,9 +533,9 @@ export class RepeaterView extends LitElement {
     const log = html`<ul class="steps">${ed.log.map(([l, s]) => html`<li>${s === 'run' ? html`<span class="spin"></span>` : s === 'ok' ? '✓' : '✕'} ${l}</li>`)}</ul>`;
     const doneBar = html`${ed.note ? html`<p class="note">${ed.note}</p>` : nothing}<div class="actions" style="justify-content:flex-end"><button class="p" @click=${() => { this._editor = null; }}>Done</button></div>`;
     if (ed.kind === 'location') {
-      if (ed.step !== 'form') return html`<div class="scrim"><div class="dlg"><h3>${ed.step === 'saving' ? 'Saving…' : 'Location'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</div></div>`;
+      if (ed.step !== 'form') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Location'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
       const set = (patch: Partial<typeof ed>) => { Object.assign(ed, patch); this.requestUpdate(); };
-      return html`<div class="scrim" @click=${(e: Event) => { if (e.target === e.currentTarget) close(); }}><div class="dlg">
+      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
         <h3>Edit location · ${this.device.name}</h3>
         ${ed.gpsAvail ? html`<label class="f">Location source
           <select class="in" @change=${(e: Event) => set({ src: (e.target as HTMLSelectElement).value as 'gps' | 'manual' })}>
@@ -541,11 +553,11 @@ export class RepeaterView extends LitElement {
           : html`<p class="note">This build can't turn location sharing off. To keep ${this.device.name} off the map, set the location to 0, 0. <button class="link" @click=${() => set({ lat: '0', lon: '0' })}>Set to 0, 0</button></p>`}
         ${ed.note ? html`<div class="errbox">${ed.note}</div>` : nothing}
         <div class="actions" style="justify-content:flex-end"><button class="b" @click=${close}>Cancel</button><button class="p" @click=${() => this._saveLocation()}>Save</button></div>
-      </div></div>`;
+      </dialog>`;
     }
     // radio
     const f = ed.form, c = ed.cur;
-    if (ed.step === 'saving' || ed.step === 'done') return html`<div class="scrim"><div class="dlg"><h3>${ed.step === 'saving' ? 'Saving…' : 'Radio transmission settings'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</div></div>`;
+    if (ed.step === 'saving' || ed.step === 'done') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Radio transmission settings'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
     const set = (patch: Partial<RadioForm>) => { ed.form = { ...ed.form, ...patch }; this.requestUpdate(); };
     const num = (k: keyof RadioForm, label: string) => html`<label class="f">${label}<input class="in ${f[k] !== c[k] ? 'changed' : ''}" type="number" .value=${String(f[k])}
       @input=${(e: Event) => set({ [k]: Number((e.target as HTMLInputElement).value) } as Partial<RadioForm>)}></label>`;
@@ -553,7 +565,7 @@ export class RepeaterView extends LitElement {
       @change=${(e: Event) => set({ [k]: Number((e.target as HTMLSelectElement).value) } as Partial<RadioForm>)}>
       ${opts.map((o) => html`<option value=${o} ?selected=${Number(o) === Number(f[k])}>${o}</option>`)}</select></label>`;
     if (ed.step === 'form') {
-      return html`<div class="scrim" @click=${(e: Event) => { if (e.target === e.currentTarget) close(); }}><div class="dlg">
+      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
         <h3>Edit radio transmission settings · ${this.device.name}</h3>
         <div class="warnbox">Frequency, bandwidth, spreading factor and coding rate must match every radio this one talks to, <b>including your companion</b>. If they don't, you won't be able to reach ${this.device.name} to change them back; you'd need to visit it with a cable.</div>
         <div class="grid2">
@@ -568,7 +580,7 @@ export class RepeaterView extends LitElement {
         ${ed.errors?.length ? html`<div class="errbox">${ed.errors.map((x) => html`${x}<br>`)}</div>` : nothing}
         <div class="actions" style="justify-content:flex-end"><button class="b" @click=${close}>Cancel</button>
           <button class="p" @click=${() => { const errs = radioFormErrors(f); if (errs.length) { ed.errors = errs; this.requestUpdate(); return; } ed.errors = []; if (JSON.stringify(f) === JSON.stringify(c)) { this._editor = null; return; } ed.step = 'review'; ed.ack = false; this.requestUpdate(); }}>Review changes</button></div>
-      </div></div>`;
+      </dialog>`;
     }
     // review
     const names: Record<string, string> = { freq: 'Frequency (MHz)', bw: 'Bandwidth (kHz)', sf: 'Spreading factor', cr: 'Coding rate', tx: 'TX power (dBm)', repeat: 'Repeating', advert_interval: 'Local advert (min)', flood_advert_interval: 'Flood advert (h)', flood_max: 'Flood max hops' };
@@ -577,7 +589,7 @@ export class RepeaterView extends LitElement {
     const comp = this._companionRadio();
     const mismatch = radioChanged && comp !== null && !sameRadio(comp, f);
     const show = (k: keyof RadioForm, v: unknown) => (k === 'repeat' ? (v ? 'On' : 'Off') : String(v));
-    return html`<div class="scrim"><div class="dlg">
+    return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}>
       <h3>Confirm changes · ${this.device.name}</h3>
       <table><thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead><tbody>
         ${changed.map((k) => html`<tr><td>${names[k]}</td><td>${show(k, c[k])}</td><td><b style=${['freq', 'bw', 'sf', 'cr'].includes(k) ? 'color:var(--warning-color,#ff9800)' : ''}>${show(k, f[k])}</b></td></tr>`)}
@@ -588,7 +600,7 @@ export class RepeaterView extends LitElement {
       ${radioChanged ? html`<label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-size:13px"><input type="checkbox" .checked=${ed.ack} @change=${(e: Event) => { ed.ack = (e.target as HTMLInputElement).checked; this.requestUpdate(); }}> I understand I may lose contact with ${this.device.name}</label>` : nothing}
       <div class="actions" style="justify-content:flex-end"><button class="b" @click=${() => { ed.step = 'form'; this.requestUpdate(); }}>Back</button>
         <button class="p ${mismatch ? 'red' : ''}" ?disabled=${radioChanged && !ed.ack} @click=${() => this._saveRadio()}>${radioChanged ? `Save and reboot ${this.device.name}` : 'Save'}</button></div>
-    </div></div>`;
+    </dialog>`;
   }
 }
 

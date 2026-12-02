@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.2
+
+- **Edit windows now open.** After *Edit* read the card, the edit window could stay hidden behind the page. Repeater dialogs now use the browser's own modal window, which always sits on top. If a setting didn't come back, it now says which one.
+- **Regions in plain words**: "*^ F" now reads "All traffic · floods repeated"; named regions show as e.g. "uk, kent (home)", with blocked ones marked. Hover for the raw setting.
+
 ## 0.4.14-beta.1
 
 **Repeaters tab redesign**
