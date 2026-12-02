@@ -1,4 +1,5 @@
 import '../components/location-map';
+import { stopHaKeys } from '../utils/stop-ha-keys';
 import '../components/share-contact-dialog';
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -1395,7 +1396,7 @@ export class SettingsPage extends LitElement {
     if (ed.kind === 'location') {
       const set = (p: Partial<typeof ed>) => { this._cEdit = { ...ed, ...p }; };
       const lat = Number(ed.lat), lon = Number(ed.lon);
-      return html`<dialog class="cdlg" @cancel=${cancelEv}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="cdlg" @cancel=${cancelEv}>
         <h3>Edit location · ${name}</h3>
         <label class="c-f">Location source<select class="c-in" ?disabled=${ed.step === 'saving'} @change=${(e: Event) => set({ src: (e.target as HTMLSelectElement).value as 'manual' | 'gps' })}>
           <option value="manual" ?selected=${ed.src === 'manual'}>Manual (coordinates below)</option>
@@ -1421,7 +1422,7 @@ export class SettingsPage extends LitElement {
       const num = (k: keyof CompRadio, step = '1') => html`<label class="c-f">${NAMES[k]}<input class=${cls(k)} type="number" step=${step} .value=${String(f[k] ?? '')} @input=${(e: Event) => set({ [k]: Number((e.target as HTMLInputElement).value) } as Partial<CompRadio>)}></label>`;
       const sel = (k: keyof CompRadio, opts: Array<number>) => html`<label class="c-f">${NAMES[k]}<select class=${cls(k)} @change=${(e: Event) => set({ [k]: Number((e.target as HTMLSelectElement).value) } as Partial<CompRadio>)}>
         ${opts.map((o) => html`<option value=${o} ?selected=${Number(f[k]) === o}>${o}</option>`)}</select></label>`;
-      return html`<dialog class="cdlg" @cancel=${cancelEv}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="cdlg" @cancel=${cancelEv}>
         <h3>Edit radio transmission settings · ${name}</h3>
         <div class="c-warn">Frequency, bandwidth, spreading factor and coding rate must match every radio you talk to. If they don't, you drop off the mesh until they match again.</div>
         <div class="c-grid">${num('frequency', '0.001')}${sel('bandwidth', BANDWIDTHS)}${sel('spreading_factor', [5, 6, 7, 8, 9, 10, 11, 12])}${sel('coding_rate', [5, 6, 7, 8])}${num('tx_power')}
@@ -1440,7 +1441,7 @@ export class SettingsPage extends LitElement {
     }
     const changed = (Object.keys(NAMES) as Array<keyof CompRadio>).filter((k) => f[k] !== c[k]);
     const radio = changed.some((k) => RADIO.includes(k));
-    return html`<dialog class="cdlg" @cancel=${cancelEv}>
+    return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="cdlg" @cancel=${cancelEv}>
       <h3>Confirm changes · ${name}</h3>
       <table class="c-tbl"><thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead><tbody>
         ${changed.map((k) => html`<tr><td>${NAMES[k]}</td><td>${c[k] ?? '—'}</td><td><b style=${RADIO.includes(k) ? 'color:var(--warning-color,#ff9800)' : ''}>${f[k]}</b></td></tr>`)}</tbody></table>

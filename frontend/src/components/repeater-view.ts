@@ -5,6 +5,7 @@
  * write is one CLI message from the core integration's message allowance, so
  * a used-up allowance pauses the work instead of failing it.
  */
+import { stopHaKeys } from '../utils/stop-ha-keys';
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant, ManagedDevice, PanelConfig, Contact, DeviceConfig } from '../types';
@@ -576,7 +577,7 @@ export class RepeaterView extends LitElement {
   private _renderDialogs() {
     if (this._dialog === 'allowance') {
       const a = this.allowance;
-      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
         <h3>What's the message allowance?</h3>
         <p>Everything Home Assistant sends over the mesh goes out on airwaves everyone shares. To stop it hogging them, the MeshCore integration only lets your radio send ${a?.capacity ? html`<b>${a.capacity} messages in a burst</b>` : 'a few messages in a burst'}, then tops it up over time.</p>
         <p><b>What uses it:</b> your direct messages, and commands to repeaters, like reading a settings card (one message per setting) or saving a change.<br>
@@ -587,7 +588,7 @@ export class RepeaterView extends LitElement {
       </dialog>`;
     }
     if (this._dialog === 'users') {
-      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._dialog = null; }}>
         <h3>Logged-in users · ${this.device.name}</h3>
         <table><thead><tr><th>Key (first 6 bytes)</th><th>Rights</th></tr></thead><tbody>
           ${(this.cache.users || []).map((u) => html`<tr><td class="mono">${u.key}</td><td>${({ admin: 'Admin', read_write: 'Read-write', read_only: 'Read-only' } as Record<string, string>)[u.role] ?? u.role}</td></tr>`)}
@@ -599,7 +600,7 @@ export class RepeaterView extends LitElement {
     const ed = this._editor;
     if (!ed) return nothing;
     if (ed.kind === 'loading') {
-      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._editor = null; }}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => { e.preventDefault(); this._editor = null; }}>
         <h3>${ed.title}</h3>
         <p>${this._prog || html`<span class="spin"></span> Asking ${this.device.name} for its current settings…`}</p>
         ${ed.failed ? nothing : html`<p class="note">The form opens as soon as ${this.device.name} has answered. Each setting is one short message over the mesh, so this can take a little while${this.contact?.out_path_len && this.contact.out_path_len > 0 ? ' for a repeater a few hops away' : ''}.</p>`}
@@ -610,13 +611,13 @@ export class RepeaterView extends LitElement {
     const log = html`<ul class="steps">${ed.log.map(([l, s]) => html`<li>${s === 'run' ? html`<span class="spin"></span>` : s === 'ok' ? '✓' : '✕'} ${l}</li>`)}</ul>`;
     const doneBar = html`${ed.note ? html`<p class="note">${ed.note}</p>` : nothing}<div class="actions" style="justify-content:flex-end"><button class="p" @click=${() => { this._editor = null; }}>Done</button></div>`;
     if (ed.kind === 'region') {
-      if (ed.step !== 'form') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Regions'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
+      if (ed.step !== 'form') return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Regions'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
       const upd = () => this.requestUpdate();
       const add = (o: RegionOp) => { ed.ops = [...ed.ops, o]; upd(); };
       const named = ed.rows.filter((r) => r.name !== '*');
       const hasKids = (n: string) => ed.rows.some((r) => r.parent === n);
       const valid = /^#?[A-Za-z0-9._-]{1,30}$/.test(ed.newName) && !ed.rows.some((r) => r.name.replace(/^#/, '') === ed.newName.replace(/^#/, ''));
-      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
         <h3>Edit regions · ${this.device.name}</h3>
         <p class="note">Regions let a repeater only pass on flood messages scoped to certain areas. <b>*</b> is everything else (messages with no region). Blocking floods for a region stops ${this.device.name} repeating them.</p>
         <table><thead><tr><th>Region</th><th>Floods</th><th></th></tr></thead><tbody>
@@ -652,9 +653,9 @@ export class RepeaterView extends LitElement {
       </dialog>`;
     }
     if (ed.kind === 'location') {
-      if (ed.step !== 'form') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Location'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
+      if (ed.step !== 'form') return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Location'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
       const set = (patch: Partial<typeof ed>) => { Object.assign(ed, patch); this.requestUpdate(); };
-      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
         <h3>Edit location · ${this.device.name}</h3>
         ${ed.gpsAvail ? html`<label class="f">Location source
           <select class="in" @change=${(e: Event) => set({ src: (e.target as HTMLSelectElement).value as 'gps' | 'manual' })}>
@@ -676,7 +677,7 @@ export class RepeaterView extends LitElement {
     }
     // radio
     const f = ed.form, c = ed.cur;
-    if (ed.step === 'saving' || ed.step === 'done') return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Radio transmission settings'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
+    if (ed.step === 'saving' || ed.step === 'done') return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => e.preventDefault()}><h3>${ed.step === 'saving' ? 'Saving…' : 'Radio transmission settings'}</h3>${log}${ed.step === 'done' ? doneBar : nothing}</dialog>`;
     const set = (patch: Partial<RadioForm>) => { ed.form = { ...ed.form, ...patch }; this.requestUpdate(); };
     const num = (k: keyof RadioForm, label: string) => html`<label class="f">${label}<input class="in ${f[k] !== c[k] ? 'changed' : ''}" type="number" .value=${String(f[k])}
       @input=${(e: Event) => set({ [k]: Number((e.target as HTMLInputElement).value) } as Partial<RadioForm>)}></label>`;
@@ -684,7 +685,7 @@ export class RepeaterView extends LitElement {
       @change=${(e: Event) => set({ [k]: Number((e.target as HTMLSelectElement).value) } as Partial<RadioForm>)}>
       ${opts.map((o) => html`<option value=${o} ?selected=${Number(o) === Number(f[k])}>${o}</option>`)}</select></label>`;
     if (ed.step === 'form') {
-      return html`<dialog class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
+      return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => { e.preventDefault(); close(); }}>
         <h3>Edit radio transmission settings · ${this.device.name}</h3>
         <div class="warnbox">Frequency, bandwidth, spreading factor and coding rate must match every radio this one talks to, <b>including your companion</b>. If they don't, you won't be able to reach ${this.device.name} to change them back; you'd need to visit it with a cable.</div>
         <div class="grid2">
@@ -708,7 +709,7 @@ export class RepeaterView extends LitElement {
     const comp = this._companionRadio();
     const mismatch = radioChanged && comp !== null && !sameRadio(comp, f);
     const show = (k: keyof RadioForm, v: unknown) => (k === 'repeat' ? (v ? 'On' : 'Off') : String(v));
-    return html`<dialog class="dlg" @cancel=${(e: Event) => e.preventDefault()}>
+    return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} class="dlg" @cancel=${(e: Event) => e.preventDefault()}>
       <h3>Confirm changes · ${this.device.name}</h3>
       <table><thead><tr><th>Setting</th><th>Now</th><th>New</th></tr></thead><tbody>
         ${changed.map((k) => html`<tr><td>${names[k]}</td><td>${show(k, c[k])}</td><td><b style=${['freq', 'bw', 'sf', 'cr'].includes(k) ? 'color:var(--warning-color,#ff9800)' : ''}>${show(k, f[k])}</b></td></tr>`)}

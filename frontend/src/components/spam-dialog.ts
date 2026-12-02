@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
+import { stopHaKeys } from '../utils/stop-ha-keys';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from '../types';
 import { getSpamRecent, setSpamFilter, type SpamRecent } from '../api';
@@ -280,7 +281,7 @@ export class MeshCoreSpamDialog extends LitElement {
   // ── views ──
   render() {
     const v = this.view;
-    return html`<dialog @cancel=${(e: Event) => { e.preventDefault(); this._close(); }}>
+    return html`<dialog @keydown=${stopHaKeys} @keyup=${stopHaKeys} @keypress=${stopHaKeys} @cancel=${(e: Event) => { e.preventDefault(); this._close(); }}>
       ${v.kind === 'settings' ? this._renderSettings()
         : v.kind === 'rule' ? this._renderRule()
           : v.kind === 'mark' ? this._renderMark(v.target)
