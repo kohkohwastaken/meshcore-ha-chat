@@ -3,7 +3,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { panelStyles } from '../styles';
 import type { HomeAssistant, PanelConfig, ManagedDevice, MeshCoreDevice, NeighborInfo, Contact } from '../types';
-import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, type RepeaterSettingsState } from '../api';
+import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, repeaterSet, type RepeaterSettingsState, type RepeaterKey, type RepeaterReply } from '../api';
 import '../components/repeater-view';
 import { repeaterIssues, ago as agoSecs } from '../utils/repeater';
 import '../components/sensor-tile';
@@ -29,6 +29,7 @@ export class DevicesPage extends LitElement {
   @state() private _sortKey: 'attn' | 'name' | 'bat' | 'last' = 'attn';
   @state() private _sortDir = 1;
   @state() private _findBusy = false;
+  @state() private _repForm: { kind: 'rename' | 'password' | 'guest' | 'import' | 'export' | 'clear'; device: ManagedDevice; value: string; value2: string; busy: boolean; msg: string; done: boolean } | null = null;
   @state() private _loggingIn: string | null = null;
   @state() private _managedDevices: { repeaters: ManagedDevice[]; clients: ManagedDevice[] } = {
     repeaters: [],
@@ -146,6 +147,16 @@ export class DevicesPage extends LitElement {
     .nb-card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 14px 18px; margin-top: 16px; }
     .nb-head { display: flex; align-items: center; gap: 8px; }
     .nb-note { font-size: 12.5px; color: var(--secondary-text-color); margin: 6px 0; }
+    .rf { display: flex; flex-direction: column; gap: 8px; }
+    .rf-in { width: 100%; box-sizing: border-box; background: var(--secondary-background-color); border: 1px solid var(--divider-color); color: var(--primary-text-color); border-radius: 6px; padding: 8px 10px; font: inherit; }
+    .rf-note { font-size: 12.5px; color: var(--secondary-text-color); margin: 0; }
+    .rf-warn { font-size: 12.5px; background: rgba(255,152,0,.12); color: var(--warning-color, #ff9800); border-radius: 8px; padding: 8px 10px; margin: 0; }
+    .rf-err { font-size: 12.5px; color: var(--error-color, #f44336); margin: 0; }
+    .rf-ok { font-size: 12.5px; color: var(--success-color, #4caf50); margin: 0; }
+    .rf-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+    .rf-tabs { display: flex; gap: 4px; }
+    .rf-tabs button { background: none; border: 1px solid var(--divider-color); color: var(--secondary-text-color); border-radius: 14px; padding: 3px 12px; font: inherit; cursor: pointer; }
+    .rf-tabs button.on { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
   `;
 
   static styles = [
@@ -944,6 +955,17 @@ export class DevicesPage extends LitElement {
               <button class="modal-close" aria-label="Close" @click=${this._closeSettingsModal}>&times;</button>
             </div>
             <div class="modal-body">
+              ${ctx.type === 'repeater' ? html`
+                ${([['rename', 'Rename…'], ['password', 'Change admin password…'], ['guest', 'Set guest password…'], ['import', 'Key management…'], ['clear', 'Clear stats…']] as const).map(([k, l]) => html`
+                  <button class="modal-action" ?disabled=${!ctx.isOnline && k !== 'import'} @click=${() => { this._closeSettingsModal(); this._repForm = { kind: k, device: ctx.device!, value: k === 'rename' ? ctx.name : '', value2: '', busy: false, msg: '', done: false }; }}>
+                    <span class="modal-action-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d=${({
+                      rename: 'M5 4v3h5.5v12h3V7H19V4H5z',
+                      password: 'M18 8h-1V6A5 5 0 007 6v2H6a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V10a2 2 0 00-2-2zm-6 9a2 2 0 110-4 2 2 0 010 4zM9 8V6a3 3 0 116 0v2H9z',
+                      guest: 'M12 12a4 4 0 100-8 4 4 0 000 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+                      import: 'M12.65 10A6 6 0 001 12a6 6 0 0011.65 2H17v4h4v-4h2v-4H12.65zM7 14a2 2 0 110-4 2 2 0 010 4z',
+                      clear: 'M13 3a9 9 0 00-9 9H1l4 4 4-4H6a7 7 0 112.05 4.95l-1.42 1.42A9 9 0 1013 3z',
+                    } as Record<string, string>)[k]}></path></svg></span>${l}</button>`)}
+                <div class="modal-divider"></div>` : nothing}
               <button class="modal-action" @click=${this._openHiddenSensorsList}>
                 <span class="modal-action-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg></span>
                 View Hidden Sensors (${(this._hiddenSensors[this._settingsDeviceKey!] || []).length})
@@ -977,6 +999,8 @@ export class DevicesPage extends LitElement {
 
       <!-- Hidden Sensors List Modal -->
       ${this._hiddenSensorsModalKey ? this._renderHiddenSensorsModal() : nothing}
+
+      ${this._repForm ? this._renderRepForm() : nothing}
 
       <!-- Status Toast -->
       ${this._statusMessage
@@ -1240,7 +1264,8 @@ export class DevicesPage extends LitElement {
           <meshcore-repeater-view .hass=${this.hass} .config=${this.config} .device=${device} .entities=${entities}
             .contact=${contact} .cache=${cache} .allowance=${this._rep?.allowance ?? null} .hiddenCount=${hiddenCount}
             @repeater-changed=${() => this._loadRepeaterSettings()}
-            @open-command=${() => this._openCommandDialog(device, false)}></meshcore-repeater-view>
+            @open-command=${() => this._openCommandDialog(device, false)}
+            @open-settings=${() => { this._settingsDeviceKey = deviceKey; }}></meshcore-repeater-view>
           <div class="nb-card">
             <div class="nb-head"><b>Neighbours</b><span style="flex:1"></span>
               ${showNeighbors ? html`<button class="action-btn" ?disabled=${guest || this._findBusy} title=${guest ? 'Needs the admin password' : 'Asks nearby repeaters to advert now. 1 message.'}
@@ -1880,6 +1905,81 @@ export class DevicesPage extends LitElement {
       }
     }
     return null;
+  }
+
+  private async _repSend(run: () => Promise<RepeaterReply>): Promise<string | null> {
+    for (;;) {
+      let r: RepeaterReply;
+      try { r = await run(); } catch (e) { return (e as { message?: string }).message || 'Failed'; }
+      if (r.paused) {
+        if (this._repForm) this._repForm = { ...this._repForm, msg: `Waiting ${r.paused} s for your message allowance…` };
+        await new Promise((res) => setTimeout(res, r.paused! * 1000));
+        continue;
+      }
+      if (r.access === 'guest') return 'This needs the admin password.';
+      if (r.no_reply) return `${this._repForm?.device.name ?? 'The repeater'} didn't answer.`;
+      if (r.ok === false || r.error) return `The repeater said: ${r.reply || r.error}`;
+      return null;
+    }
+  }
+
+  private async _repSubmit() {
+    const f = this._repForm;
+    if (!f || !this.hass) return;
+    const p = f.device.pubkey_prefix.slice(0, 12), e = this.config?.entry_id;
+    const set = (key: RepeaterKey, v: unknown) => () => repeaterSet(this.hass!, p, key, v, e);
+    this._repForm = { ...f, busy: true, msg: 'Sending…' };
+    let err: string | null = null;
+    let doneMsg = '';
+    if (f.kind === 'rename') { err = await this._repSend(set('name', f.value.trim())); doneMsg = `Renamed. Other radios see the new name after its next advert. The MeshCore integration may keep the old device name in Home Assistant until you rename it there too.`; }
+    if (f.kind === 'password') {
+      if (f.value !== f.value2) { this._repForm = { ...f, busy: false, msg: "The two passwords don't match." }; return; }
+      err = await this._repSend(set('password', f.value));
+      doneMsg = 'Admin password changed. Now update it in the MeshCore integration (Configure → Manage Monitored Devices → Edit), or Home Assistant will stop getting status from this repeater.';
+    }
+    if (f.kind === 'guest') { err = await this._repSend(set('guest_password', f.value)); doneMsg = f.value ? 'Guest password set.' : 'Guest password cleared.'; }
+    if (f.kind === 'clear') { err = await this._repSend(() => repeaterAction(this.hass!, p, 'clear_stats', e)); doneMsg = 'Counters and fault flags reset. Home Assistant handles the drop in its totals.'; }
+    if (f.kind === 'import') {
+      err = await this._repSend(set('prv_key', f.value.replace(/\s+/g, '')));
+      if (!err) err = await this._repSend(() => repeaterAction(this.hass!, p, 'reboot', e));
+      doneMsg = `New key sent and ${f.device.name} is rebooting with its new identity. Once it adverts, add it again in the MeshCore integration (it has a new key, so the old entry won't reach it), and remove the old one.`;
+    }
+    this._repForm = { ...f, busy: false, msg: err ?? doneMsg, done: !err };
+    if (!err) void this._loadRepeaterSettings();
+  }
+
+  private _renderRepForm() {
+    const f = this._repForm!;
+    const n = f.device.name;
+    const close = () => { if (!f.busy) this._repForm = null; };
+    const upd = (patch: Partial<typeof f>) => { this._repForm = { ...f, ...patch }; };
+    const input = (v: string, k: 'value' | 'value2', ph = '', type = 'text') => html`<input class="rf-in" type=${type} .value=${v} placeholder=${ph} ?disabled=${f.busy || f.done} @input=${(e: Event) => upd({ [k]: (e.target as HTMLInputElement).value } as Partial<typeof f>)}>`;
+    let title = '', body: unknown = nothing, can = true, danger = false, btn = 'Save';
+    if (f.kind === 'rename') { title = `Rename ${n}`; body = html`${input(f.value, 'value')}<p class="rf-note">Up to 31 characters, without [ ] \ : , ? *. 1 message.</p>`; can = !!f.value.trim() && f.value.trim() !== n; }
+    if (f.kind === 'password') { title = `Change admin password · ${n}`; btn = 'Change password'; danger = true;
+      body = html`${input(f.value, 'value', 'New password', 'password')}${input(f.value2, 'value2', 'Again', 'password')}
+        <p class="rf-warn">Home Assistant logs in with the password saved in the MeshCore integration. After changing it here, update it there too, or status polling will stop.</p>
+        <p class="rf-note">Up to 15 characters, no spaces. 1 message, sent encrypted to the repeater.</p>`; can = !!f.value && f.value.length <= 15; }
+    if (f.kind === 'guest') { title = `Set guest password · ${n}`; body = html`${input(f.value, 'value', 'Leave empty for none', 'password')}<p class="rf-note">Guests can see status and neighbours only. Up to 15 characters. The current guest password isn't shown. 1 message.</p>`; }
+    if (f.kind === 'clear') { title = `Clear stats · ${n}`; btn = 'Clear stats'; body = html`<p>Resets ${n}'s packet counters, airtime and fault flags to zero. Graphs in Home Assistant keep their history. 1 message.</p>`; }
+    if (f.kind === 'import' || f.kind === 'export') {
+      title = `Key management · ${n}`; btn = 'Import and reboot'; danger = true;
+      body = html`
+        <div class="rf-tabs"><button class=${f.kind === 'import' ? 'on' : ''} ?disabled=${f.busy} @click=${() => upd({ kind: 'import', msg: '' })}>Import</button><button class=${f.kind === 'export' ? 'on' : ''} ?disabled=${f.busy} @click=${() => upd({ kind: 'export', msg: '' })}>Export</button></div>
+        ${f.kind === 'export' ? html`<p>A repeater only gives out its private key over a <b>USB cable</b>. The firmware refuses to send it over the mesh, so it can't be exported from here.</p>
+            <p class="rf-note">To export: connect ${n} by USB, open a serial console (for example the MeshCore web flasher's console) and type <code>get prv.key</code>.</p>`
+          : html`<p class="rf-warn"><b>This gives ${n} a new identity.</b> It reboots, and every radio that knows it, including your companion, sees a different repeater. You'll need to add it again in the MeshCore integration. Its logged-in users are forgotten.</p>
+            ${input(f.value, 'value', '128 hex characters (or a 64-character seed)')}
+            <p class="rf-note">The key is sent once, encrypted to the repeater, then a reboot (2 messages). It isn't stored by Home Assistant.</p>`}`;
+      can = f.kind === 'import' && /^([0-9a-fA-F]{64}|[0-9a-fA-F]{128})$/.test(f.value.replace(/\s+/g, ''));
+    }
+    return html`<div class="modal-overlay" @click=${close}><div class="modal-card" role="dialog" aria-modal="true" aria-label=${title} @click=${(e: Event) => e.stopPropagation()}>
+      <div class="modal-header"><span class="modal-title">${title}</span><button class="modal-close" aria-label="Close" @click=${close}>&times;</button></div>
+      <div class="modal-body rf">${body}
+        ${f.msg ? html`<p class=${f.done ? 'rf-ok' : f.busy ? 'rf-note' : 'rf-err'}>${f.msg}</p>` : nothing}
+        <div class="rf-actions"><button class="action-btn" ?disabled=${f.busy} @click=${close}>${f.done ? 'Close' : 'Cancel'}</button>
+          ${f.done || f.kind === 'export' ? nothing : html`<button class="action-btn ${danger ? 'danger' : 'primary'}" ?disabled=${!can || f.busy} @click=${() => this._repSubmit()}>${f.busy ? 'Working…' : btn}</button>`}</div>
+      </div></div></div>`;
   }
 
   private _closeSettingsModal() {

@@ -74,3 +74,13 @@ def test_default_scope():
         rs.parse_reply("default_scope", "Err - ??")  # firmware before 1.15
     assert rs.write_commands("region", {"op": "default", "name": "#sa"}) == ["region default #sa"]
     assert rs.write_commands("region", {"op": "default", "name": ""}) == ["region default <null>"]
+
+
+def test_identity_and_password_commands():
+    assert rs.write_commands("name", "Hilltop") == ["set name Hilltop"]
+    assert rs.write_commands("password", "s3cret") == ["password s3cret"]
+    assert rs.write_commands("guest_password", "") == ["set guest.password "]
+    assert rs.write_commands("prv_key", "ab" * 64) == ["set prv.key " + "ab" * 64]
+    for key, bad in (("name", "a,b"), ("password", ""), ("password", "x" * 16), ("prv_key", "zz")):
+        with pytest.raises(ValueError):
+            rs.write_commands(key, bad)

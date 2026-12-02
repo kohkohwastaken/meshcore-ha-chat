@@ -1115,7 +1115,8 @@ export async function getRadioLimits(hass: HomeAssistant, entryId?: string): Pro
 // ─── Managed repeaters: settings over the mesh ─────────────────────────
 
 export type RepeaterKey = 'radio' | 'tx' | 'repeat' | 'advert_interval' | 'flood_advert_interval' | 'flood_max'
-  | 'lat' | 'lon' | 'gps' | 'gps_advert' | 'board' | 'power' | 'boot' | 'region' | 'default_scope' | 'owner' | 'clock';
+  | 'lat' | 'lon' | 'gps' | 'gps_advert' | 'board' | 'power' | 'boot' | 'region' | 'default_scope' | 'owner' | 'clock'
+  | 'name' | 'password' | 'guest_password' | 'prv_key';
 export type RepeaterGroup = 'radio' | 'location' | 'general' | 'clock';
 export interface MeshAllowance { policy: string; available: number | null; capacity: number | null; per_hour: number | null }
 export interface RepeaterCache {
@@ -1150,7 +1151,7 @@ export function repeaterGet(hass: HomeAssistant, prefix: string, key: RepeaterKe
 export function repeaterSet(hass: HomeAssistant, prefix: string, key: RepeaterKey, value: unknown, entryId?: string): Promise<RepeaterReply> {
   return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_set', target_prefix: prefix, key, value }, entryId));
 }
-export function repeaterAction(hass: HomeAssistant, prefix: string, action: 'advert' | 'clock_sync' | 'discover' | 'reboot', entryId?: string): Promise<RepeaterReply> {
+export function repeaterAction(hass: HomeAssistant, prefix: string, action: 'advert' | 'clock_sync' | 'discover' | 'reboot' | 'clear_stats', entryId?: string): Promise<RepeaterReply> {
   return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_action', target_prefix: prefix, action }, entryId));
 }
 export function repeaterUsers(hass: HomeAssistant, prefix: string, entryId?: string): Promise<RepeaterReply> {

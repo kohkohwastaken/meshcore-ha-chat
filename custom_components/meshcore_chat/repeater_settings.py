@@ -218,6 +218,21 @@ def write_commands(key: str, value: Any) -> list[str]:
         if value not in GPS_ADVERT_VALUES:
             raise ValueError("Unknown location sharing choice")
         return [f"gps advert {value}"]
+    if key == "name":
+        name = str(value or "").strip()
+        if not 1 <= len(name.encode()) <= 31 or any(c in name for c in "[]\\:,?*"):
+            raise ValueError("Names are 1–31 characters and can't contain [ ] \\ : , ? *")
+        return [f"set name {name}"]
+    if key in ("password", "guest_password"):
+        pw = str(value or "")
+        if len(pw.encode()) > 15 or (key == "password" and not pw) or any(c.isspace() for c in pw):
+            raise ValueError("Passwords are up to 15 characters, with no spaces" + ("" if key == "guest_password" else ", and can't be empty"))
+        return [f"password {pw}"] if key == "password" else [f"set guest.password {pw}"]
+    if key == "prv_key":
+        hexkey = str(value or "").strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{128}", hexkey):
+            raise ValueError("The private key must be 128 hex characters")
+        return [f"set prv.key {hexkey}"]
     if key == "region":
         if not isinstance(value, dict):
             raise ValueError("Region change is incomplete")
@@ -248,6 +263,7 @@ ACTIONS: dict[str, tuple[str, bool]] = {
     "clock_sync": ("clock sync", True),
     "discover": ("discover.neighbors", True),
     "reboot": ("reboot", False),
+    "clear_stats": ("clear stats", True),
 }
 
 

@@ -60,6 +60,8 @@ export class RepeaterView extends LitElement {
     .nm { font-weight: 700; font-size: 16px; }
     .meta { color: var(--secondary-text-color); font-size: 12.5px; }
     .sp { flex: 1; }
+    .cog { background: none; border: 0; color: var(--secondary-text-color); cursor: pointer; padding: 4px; border-radius: 50%; display: grid; }
+    .cog:hover { color: var(--primary-text-color); background: var(--secondary-background-color); }
     .pill { font-size: 12px; border-radius: 12px; padding: 2px 10px; font-weight: 600; }
     .pill.on { background: rgba(76,175,80,.15); color: var(--success-color, #4caf50); }
     .pill.off { background: rgba(244,67,54,.15); color: var(--error-color, #f44336); }
@@ -307,6 +309,8 @@ export class RepeaterView extends LitElement {
         <div><div class="nm">${this.device.name}</div><div class="meta">Repeater${meta ? ` · ${meta}` : ''}</div></div>
         <div class="sp"></div>
         ${Number.isFinite(pct) ? html`<button class="bat" title="Battery graph" @click=${() => (this.renderRoot.querySelector('meshcore-node-summary') as unknown as { openChart?: (c: string) => void })?.openChart?.('battery')}>🔋 ${Math.round(pct)}%${Number.isFinite(volts) ? ` · ${volts.toFixed(2)} V` : ''}</button>` : nothing}
+        <button class="cog" title="Repeater settings" aria-label="Repeater settings" @click=${() => this.dispatchEvent(new CustomEvent('open-settings', { bubbles: true, composed: true }))}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
         <span class="pill ${online === true ? 'on' : online === false ? 'off' : 'unk'}">● ${online === true ? 'Online' : online === false ? 'Offline' : 'Unknown'}</span>
       </div>
       ${online === false ? html`<div class="errbox">No reply for over ${interval ? every(Math.round(interval * 2.5)).replace('every ', '') : 'a while'} (2.5 × the status poll), so it's shown offline.${last ? ` Last heard ${ago(Date.now() / 1000 - last)}.` : ''} Figures below are from then.</div>` : nothing}

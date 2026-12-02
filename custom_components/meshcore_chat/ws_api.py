@@ -4431,15 +4431,21 @@ async def ws_repeater_get(hass, connection, msg):
     vol.Optional("entry_id"): str,
     vol.Required("target_prefix"): _PREFIX12,
     vol.Required("key"): vol.In(["radio", "tx", "repeat", "advert_interval", "flood_advert_interval",
-                                 "flood_max", "lat", "lon", "gps", "gps_advert", "region"]),
+                                 "flood_max", "lat", "lon", "gps", "gps_advert", "region",
+                                 "name", "password", "guest_password", "prv_key"]),
     vol.Required("value"): vol.Any(dict, str, int, float, bool),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_repeater_set(hass, connection, msg):
     """Change one setting. Result: {ok, reply} | {paused} | {no_reply} | {access}."""
+    value = msg["value"]
+    if msg["key"] == "prv_key" and isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value.strip()):
+        # A 32-byte Ed25519 seed, as other tools export it: expand it to the
+        # firmware's 64-byte form, the same way Import does for the companion.
+        value = _seed_to_meshcore_priv(bytes.fromhex(value.strip())).hex()
     try:
-        commands = rs.write_commands(msg["key"], msg["value"])
+        commands = rs.write_commands(msg["key"], value)
     except ValueError as ex:
         connection.send_error(msg["id"], "invalid", str(ex))
         return
@@ -4456,10 +4462,16 @@ async def ws_repeater_set(hass, connection, msg):
         for cmd in commands:
             reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, cmd) or ""
             # Region commands answer "OK", " home is now X" or "Err - ...".
-            ok = (not rs.is_error_reply(reply)) if msg["key"] == "region" else rs.reply_ok(reply)
+            # Region and password commands don't answer a plain "OK".
+            lenient = msg["key"] in ("region", "password")
+            ok = (not rs.is_error_reply(reply)) if lenient else rs.reply_ok(reply)
             if not ok:
                 connection.send_result(msg["id"], {"ok": False, "reply": reply[:160]})
                 return
+        if msg["key"] in ("password", "guest_password", "prv_key"):
+            reply = "OK"  # never echo secrets back (the password reply repeats it)
+        if msg["key"] in ("prv_key", "password"):
+            entry.pop("login_at", None)
         connection.send_result(msg["id"], {"ok": True, "reply": reply[:160], "allowance": _allowance(coordinator)})
     except _MeshPaused as ex:
         connection.send_result(msg["id"], {"paused": ex.seconds})

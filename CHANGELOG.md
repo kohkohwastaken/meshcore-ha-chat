@@ -2,6 +2,16 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.11
+
+**Repeater settings (⚙ next to Online)**, admins only, one message each:
+- **Rename…**
+- **Change admin password…**: reminds you to update it in the MeshCore integration too, or status polling stops. The repeater's reply (which repeats the password) is never shown or logged.
+- **Set guest password…** (the current one is never shown).
+- **Key management…**: *Import* sets a new private key (128 hex, or a 64-character seed) and reboots; clear warning that the repeater gets a new identity and must be added again in the MeshCore integration. *Export* explains that the firmware only gives out a repeater's key over a USB cable (`get prv.key` in a serial console), never over the mesh.
+- **Clear stats…** resets counters and fault flags.
+- Hidden sensors, Issue command, Reboot and Start OTA as before.
+
 ## 0.4.14-beta.10
 
 - Repeaters: the Location and Radio transmission settings **Edit** buttons sit at the bottom of their cards (lined up), and the Edit buttons no longer have a pencil.
