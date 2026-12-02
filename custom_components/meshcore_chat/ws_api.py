@@ -2910,7 +2910,7 @@ async def ws_clear_stale_nodes(hass, connection, msg):
 )
 @websocket_api.async_response
 async def ws_radio_limits(hass, connection, msg):
-    """Contact-list size limits, for the My radio card.
+    """Contact-list size limits, for the Companion card.
 
     ``max_contacts`` comes from asking the radio (a local query over its
     connection; no airtime), cached for the session. Discovered nodes are

@@ -10,7 +10,7 @@ import {
 
 /**
  * Settings tab: this panel's own preferences, saved per browser.
- * Nothing here talks to the radio (that lives on the My radio tab).
+ * Nothing here talks to the radio (that lives on the Companion tab).
  */
 @customElement('meshcore-preferences-page')
 export class PreferencesPage extends LitElement {

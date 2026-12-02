@@ -39,7 +39,7 @@ Opened from the **Contacts** button next to Direct messages.
 - **Clear stale nodes**: remove nodes not heard for as many days as you choose, picking the types and whether to include discovered nodes, unverified manual contacts, or both. It tells you how many will go before you confirm.
 - **Trace** a path through chosen repeaters, or discover one, and see it on the map.
 
-### 📻 My radio
+### 📻 Companion
 
 Your companion radio's profile, battery and signal, location, and radio settings (TX power, frequency, bandwidth, spreading factor, coding rate, path hash mode). Rename, key management and commands are in the ⚙ menu.
 
@@ -63,11 +63,11 @@ Saved per browser: message display, reaction preferences, date and time format, 
 <td><b>Repeaters</b>: live status, message activity and Refresh status for a managed repeater.</td>
 </tr>
 <tr>
-<td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png" alt="My radio"></a></td>
+<td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png" alt="Companion"></a></td>
 <td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/settings.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/settings.png" alt="Settings"></a></td>
 </tr>
 <tr>
-<td><b>My radio</b>: your companion's battery, location, quick actions and radio settings.</td>
+<td><b>Companion</b>: your companion's battery, location, quick actions and radio settings.</td>
 <td><b>Settings</b>: message, reaction, date and node preferences, saved per browser.</td>
 </tr>
 <tr>

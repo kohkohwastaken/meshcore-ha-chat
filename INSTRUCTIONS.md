@@ -12,7 +12,7 @@ The panel has five tabs along the top (on a phone, along the bottom):
 
 - **Chat**: channels and direct messages.
 - **Nodes**: every node your radio knows, on a map or in a list.
-- **My radio**: your companion radio's profile and radio settings.
+- **Companion**: your companion radio's profile and radio settings.
 - **Repeaters**: the repeaters and clients you manage.
 - **Settings**: display preferences, saved in this browser.
 
@@ -26,7 +26,7 @@ Any Home Assistant user can read messages, browse nodes, open dialogs and search
 
 | Where | Action |
 |---|---|
-| My radio | Change radio settings · rename · location · Key Management · Command |
+| Companion | Change radio settings · rename · location · Key Management · Command |
 | Repeaters | Command · Reboot · remove neighbours |
 | Contacts | Add · Add manually · Remove |
 | Chat → ⚙ Manage channels | Add · edit · remove channels |
@@ -151,7 +151,7 @@ The result shows each hop's SNR and the total round trip, and can be shown on th
 
 ---
 
-## My radio
+## Companion
 
 - **Radio settings**: TX power, frequency, bandwidth, spreading factor, coding rate and path hash mode, under **Advanced**. Click **Apply**, then reboot (see the warning below).
 - **⚙ menu**: Rename, Key Management, Reboot and hidden sensors.
@@ -184,20 +184,20 @@ Two settings live in Home Assistant's options rather than the panel: **Settings 
 
 ## Operational warnings
 
-These are the gotchas that bite users on first encounter. Read all three before changing anything on the My radio tab.
+These are the gotchas that bite users on first encounter. Read all three before changing anything on the Companion tab.
 
 ### Radio settings require a companion reboot to take effect
 
 Changes to **TX power**, **frequency**, **bandwidth**, **spreading factor**, **coding rate**, or **path hash mode** are written to the companion device's persistent config when you save them — but the running radio keeps using the previous values until the radio itself restarts.
 
 Behaviour you'll see if you skip the reboot:
-- The My radio tab shows the new value (it reflects the persisted config).
+- The Companion tab shows the new value (it reflects the persisted config).
 - Other nodes still hear the radio on the *old* parameters.
 - Traces that should now be reachable on the new parameters fail.
 
 To apply the change:
 
-1. **My radio** tab.
+1. **Companion** tab.
 2. Click the ⚙ cog.
 3. **Reboot**.
 4. Wait ~5 seconds for the radio to come back online; the connection status badge in the panel header flips to **Online** when it's ready.
@@ -206,7 +206,7 @@ This is a hardware/firmware constraint, not a panel limitation — it is reporte
 
 ### Renaming the companion changes its entity_ids in HA
 
-The companion's **name** is the user-visible string you set in **My radio → ⚙ → Rename**. It's also what HA uses to derive the `entity_id` for every sensor and binary_sensor the upstream `meshcore` integration registers for the device.
+The companion's **name** is the user-visible string you set in **Companion → ⚙ → Rename**. It's also what HA uses to derive the `entity_id` for every sensor and binary_sensor the upstream `meshcore` integration registers for the device.
 
 When you rename the companion, **every meshcore entity tied to it gets a new `entity_id`.** Concretely:
 
@@ -239,7 +239,7 @@ If your install is small and brand-new, a rename is no big deal. If you've built
 
 ### Regenerating or importing the companion identity also rewrites entity_ids
 
-The **My radio** tab's ⚙ menu has a **Key Management** option with two destructive operations:
+The **Companion** tab's ⚙ menu has a **Key Management** option with two destructive operations:
 
 - **Regenerate Identity** — creates a new public/private key pair on the companion. Requires typing `REGENERATE` to confirm, since it's irreversible.
 - **Import Private Key** — adopts a hex private key you paste in. Requires a device reboot afterwards.
@@ -283,7 +283,7 @@ This is a property of the remote device, not a stale entity or stale config in H
 
 Long-pressing a sensor row on a device card and choosing **Hide** stops that sensor from rendering on the card. To bring it back:
 
-1. **Repeaters** tab and open the device (or **My radio** for your companion).
+1. **Repeaters** tab and open the device (or **Companion** for your companion).
 2. Click the ⚙ cog.
 3. **View Hidden Sensors**.
 4. The modal lists every sensor you've hidden on that device with a per-row Restore button.

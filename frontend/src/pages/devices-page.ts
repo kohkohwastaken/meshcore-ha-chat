@@ -137,6 +137,10 @@ export class DevicesPage extends LitElement {
     .fleet-table tr { cursor: pointer; }
     .fleet-table tr.on { background: rgba(3,169,244,.08); }
     .dim { color: var(--secondary-text-color); font-size: 11.5px; }
+    .st { font-size: 11px; border-radius: 10px; padding: 1px 7px; font-weight: 600; white-space: nowrap; }
+    .st.ok { background: rgba(76,175,80,.15); color: var(--success-color, #4caf50); }
+    .st.warn { background: rgba(255,152,0,.15); color: var(--warning-color, #ff9800); }
+    .st.err { background: rgba(244,67,54,.15); color: var(--error-color, #f44336); }
     .link-btn { background: none; border: 0; color: var(--primary-color); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; }
     @media (max-width: 700px) { .fleet-table th:nth-child(3), .fleet-table td:nth-child(3), .fleet-table th:nth-child(5), .fleet-table td:nth-child(5) { display: none; } }
     .nb-card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 14px 18px; margin-top: 16px; }
@@ -991,9 +995,13 @@ export class DevicesPage extends LitElement {
     return all.map(({ d, type }) => {
       const { statusClass } = this._status(d);
       const ents = this._getDeviceEntities(d, type);
+      const p10 = d.pubkey_prefix.slice(0, 10).toLowerCase();
       const num = (sub: string) => {
-        const e = ents.find((x) => x.entity_id.includes(sub));
-        const v = e ? Number(this.hass?.states[e.entity_id]?.state) : NaN;
+        // Classified sensors first, then any sensor of this node by entity id
+        // (some, like the fault flags, aren't classified for display).
+        const id = ents.find((x) => x.entity_id.includes(sub))?.entity_id
+          ?? Object.keys(this.hass?.states ?? {}).find((k) => k.startsWith('sensor.') && k.includes(p10) && k.includes(sub));
+        const v = id ? Number(this.hass?.states[id]?.state) : NaN;
         return Number.isFinite(v) ? v : null;
       };
       const battery = num('battery_percentage');
@@ -1037,7 +1045,7 @@ export class DevicesPage extends LitElement {
             <td><span class="mc-dot" style="display:inline-block;margin-right:6px;background:${o.online === true ? 'var(--success-color,#4caf50)' : o.online === false ? 'var(--error-color,#f44336)' : 'var(--disabled-text-color,#888)'}"></span><b>${o.d.name}</b>${o.type === 'client' ? html` <span class="dim">client</span>` : nothing}${o.guest ? html` <span class="dim">guest</span>` : nothing}</td>
             <td>${o.battery !== null ? `${Math.round(o.battery)}%` : '—'}</td>
             <td>${o.lastS !== null ? agoSecs(o.lastS) : '—'}</td>
-            <td>${o.issues.length ? o.issues.join(', ') : 'OK'}</td>
+            <td>${o.issues.length ? o.issues.map((t) => html`<span class="st ${t === 'fault' ? 'warn' : 'err'}">${t}</span> `) : html`<span class="st ok">OK</span>`}</td>
             <td>${o.d.firmware_version?.match(/(\d+\.\d+(?:\.\d+)?)/)?.[1] ?? '—'}</td></tr>`)}</tbody></table></div>` : nothing}
       </div>
       ${sel ? this._renderDeviceSection(sel.d, sel.type) : nothing}

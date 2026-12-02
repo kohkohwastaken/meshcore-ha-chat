@@ -1259,7 +1259,7 @@ export class NodeSummary extends LitElement {
   // stat in the card header (devices-page) rather than a hero tile, so it is
   // not rendered here. The companion keeps its Location hero tile.
   private _renderRepeaterHero(consumed: Set<string>) {
-    // Same layout as My radio. Battery is a badge in the card header, and
+    // Same layout as Companion. Battery is a badge in the card header, and
     // requests answered moved to Health.
     const battery = this._findByMetric('battery_pct');
     if (battery) consumed.add(battery.entity_id);

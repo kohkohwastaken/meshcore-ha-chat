@@ -1101,7 +1101,7 @@ export interface RadioLimits {
   discovered_limit: number | null;
 }
 
-/** Contact-list limits for the My radio card (one local query to the radio). */
+/** Contact-list limits for the Companion card (one local query to the radio). */
 export async function getRadioLimits(hass: HomeAssistant, entryId?: string): Promise<RadioLimits | null> {
   try {
     const msg: Record<string, unknown> = { type: 'meshcore_chat/radio_limits' };
