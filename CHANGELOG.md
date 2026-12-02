@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.5
+
+- **Fix:** Mark as spam → *Add to* an existing rule failed with "A rule needs at least one condition" once the rule had 20 OR groups. A rule can now hold 200, and the error says what's actually wrong. Rules that are full show "(full)" and can't be picked.
+- **Clearer preview when adding to a rule:** it now counts only what the new condition adds ("Would also hide 1 more… (the rule already catches 20)"), instead of everything the rule already hides.
+
 ## 0.4.15-beta.4
 
 - **Fix:** the spam filter's rule editor (and Mark as spam / Not spam) could jump back to the main list every few seconds, losing what you were typing, whenever Home Assistant refreshed the page in the background. That made renaming a rule nearly impossible.

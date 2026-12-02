@@ -103,3 +103,10 @@ async def test_ws_recent_skips_outgoing_and_sorts(hass):
     msgs = conn.results[0][1]["messages"]
     assert [m["id"] for m in msgs] == ["3", "1"]
     assert msgs[0]["entity_id"] == "binary_sensor.a_abc123_messages"
+
+
+def test_many_or_groups_allowed_and_clear_error_past_limit():
+    g = [[{"type": "phrase", "value": f"msg {i}"}] for i in range(sf.MAX_GROUPS)]
+    assert len(sf.validate({"mode": "line", "rules": [_rule(groups=g)]})["rules"][0]["groups"]) == sf.MAX_GROUPS
+    with pytest.raises(sf.SpamFilterError, match="more than 200 OR groups"):
+        sf.validate({"mode": "line", "rules": [_rule(groups=g + [[{"type": "phrase", "value": "one more"}]])]})

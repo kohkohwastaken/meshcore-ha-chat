@@ -30,6 +30,8 @@ const HELP: Record<CondType, string> = {
   key: 'Only known in DMs and rooms. Channel messages carry no key, so this never matches there.',
 };
 const PH: Record<CondType, string> = { phrase: 'e.g. free btc', regex: 'e.g. t\\.me/\\w+', name: 'e.g. CryptoKing', key: 'e.g. e0a1b2c3' };
+/** Same limit as the server (spam_filter.py MAX_GROUPS). */
+const MAX_GROUPS = 200;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /**
@@ -214,12 +216,15 @@ export class MeshCoreSpamDialog extends LitElement {
   private _go(view: SpamView): void { this._v = view; }
 
   // ── preview ──
-  private _preview(rule: SpamRule) {
+  /** With `base` (adding to an existing rule) only counts what the change adds. */
+  private _preview(rule: SpamRule, base?: SpamRule) {
     if (this._recent === null) return html`<div class="box note">Checking your recent messages…</div>`;
-    const hits = this._recent.filter((m) => ruleMatch(rule, m));
+    const hits = this._recent.filter((m) => ruleMatch(rule, m) && !(base && ruleMatch(base, m)));
     const n = this._recent.length;
-    if (!hits.length) return html`<div class="box okbox">Wouldn't hide any of your last ${n} received messages.</div>`;
-    return html`<div class="box warnbox">Would hide <b>${hits.length}</b> of your last ${n} received messages:
+    const already = base ? this._recent.filter((m) => ruleMatch(base, m)).length : 0;
+    const note = base ? html` <span class="note">(the rule already catches ${already})</span>` : nothing;
+    if (!hits.length) return html`<div class="box okbox">${base ? 'Wouldn\'t catch anything new' : 'Wouldn\'t hide any'} of your last ${n} received messages.${note}</div>`;
+    return html`<div class="box warnbox">Would ${base ? 'also ' : ''}hide <b>${hits.length}</b>${base ? ' more' : ''} of your last ${n} received messages:${note}
       <div class="prev">${hits.slice(0, 100).map((m) => html`<div><b>${m.sender}</b> in ${m.chatName}: ${m.text}</div>`)}</div></div>`;
   }
 
@@ -436,12 +441,12 @@ export class MeshCoreSpamDialog extends LitElement {
       <label class="f" style="margin-top:12px">Put it in
         <select class="in" style="width:100%" @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; this._target = v === 'new' ? 'new' : Number(v); }}>
           <option value="new">A new rule</option>
-          ${s.rules.map((r) => html`<option value=${r.id} ?selected=${this._target === r.id}>Add to: ${r.name}</option>`)}
+          ${s.rules.map((r) => html`<option value=${r.id} ?selected=${this._target === r.id} ?disabled=${r.groups.length >= MAX_GROUPS}>Add to: ${r.name}${r.groups.length >= MAX_GROUPS ? ' (full)' : ''}</option>`)}
         </select></label>
       ${tgt ? html`<p class="note">Adds "${condLabel(cond)}" to this rule as a new OR group, so it catches messages on its own. Edit the rule afterwards to AND it with something.
           It applies where the rule does: ${scopeText(tgt.scope)}.${tgt.on ? '' : ' The rule is off and will be turned on.'}</p>`
         : this._scopePicker(this._markScope, (sc) => { this._markScope = sc; })}
-      ${ok ? this._preview(rule) : nothing}
+      ${ok ? this._preview(rule, tgt) : nothing}
       <div class="acts"><button @click=${() => this._close()}>Cancel</button>
         <button class="p" ?disabled=${!ok || this._busy} @click=${go}>Block</button></div>`;
   }

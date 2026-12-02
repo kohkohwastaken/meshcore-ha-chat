@@ -18,7 +18,7 @@ MATCHES = ("contains", "word")
 KINDS = ("channel", "room", "dm")
 
 MAX_RULES = 200
-MAX_GROUPS = 20
+MAX_GROUPS = 200
 MAX_CONDS = 20
 MAX_VALUE = 200
 MAX_NAME = 80
@@ -97,12 +97,17 @@ def validate(raw: Any, prev: dict[str, Any] | None = None) -> dict[str, Any]:
         if not isinstance(r, dict):
             raise SpamFilterError("A rule is not valid.")
         groups_in = r.get("groups")
-        if not isinstance(groups_in, list) or not groups_in or len(groups_in) > MAX_GROUPS:
-            raise SpamFilterError("A rule needs at least one condition.")
+        label = str(r.get("name", "")).strip() or "A rule"
+        if not isinstance(groups_in, list) or not groups_in:
+            raise SpamFilterError(f"{label} has no conditions.")
+        if len(groups_in) > MAX_GROUPS:
+            raise SpamFilterError(f"{label} has more than {MAX_GROUPS} OR groups. Start a new rule for these.")
         groups = []
         for g in groups_in:
-            if not isinstance(g, list) or not g or len(g) > MAX_CONDS:
-                raise SpamFilterError("Each OR group needs at least one condition.")
+            if not isinstance(g, list) or not g:
+                raise SpamFilterError(f"{label} has an empty OR group.")
+            if len(g) > MAX_CONDS:
+                raise SpamFilterError(f"{label} has more than {MAX_CONDS} conditions in one group.")
             groups.append([_cond(c) for c in g])
         rid = r.get("id")
         if not isinstance(rid, int) or rid <= 0 or rid in used:
