@@ -446,6 +446,9 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_repeater_set)
     websocket_api.async_register_command(hass, ws_repeater_action)
     websocket_api.async_register_command(hass, ws_repeater_users)
+    websocket_api.async_register_command(hass, ws_spam_filter_get)
+    websocket_api.async_register_command(hass, ws_spam_filter_set)
+    websocket_api.async_register_command(hass, ws_spam_filter_recent)
     websocket_api.async_register_command(hass, ws_set_location_source)
     websocket_api.async_register_command(hass, ws_add_contact)
     websocket_api.async_register_command(hass, ws_add_contact_manual)
@@ -4212,6 +4215,7 @@ async def ws_export_identity(hass, connection, msg):
 # was last read (with when) is shown to everyone.
 
 from . import repeater_settings as rs  # noqa: E402
+from . import spam_filter as sf  # noqa: E402
 
 REPEATER_LOGIN_FRESH_S = 1800
 REPEATER_REPLY_TIMEOUT_S = 30
@@ -4565,3 +4569,82 @@ async def ws_repeater_users(hass, connection, msg):
         connection.send_result(msg["id"], {"paused": ex.seconds})
     except Exception as ex:  # noqa: BLE001
         _ws_send_error_safe(connection, msg["id"], ex, handler="ws_repeater_users")
+
+
+# ── Spam filter (shared by everyone using this Home Assistant) ──────────────
+
+async def _spam_store(hass) -> tuple[Store, dict]:
+    bucket = hass.data.setdefault(DOMAIN, {})
+    cached = bucket.get("_spam_filter")
+    if cached is None:
+        store = Store(hass, 1, "meshcore_chat.spam_filter")
+        data = await store.async_load()
+        if not isinstance(data, dict):
+            data = sf.default_settings()
+        cached = bucket["_spam_filter"] = (store, data)
+    return cached
+
+
+@websocket_api.websocket_command({vol.Required("type"): "meshcore_chat/spam_filter_get"})
+@websocket_api.async_response
+async def ws_spam_filter_get(hass, connection, msg):
+    """The shared spam filter mode and rules. Any user can read them."""
+    _store, data = await _spam_store(hass)
+    connection.send_result(msg["id"], data)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/spam_filter_set",
+    vol.Required("settings"): dict,
+    vol.Optional("rev"): int,
+})
+@websocket_api.async_response
+async def ws_spam_filter_set(hass, connection, msg):
+    """Save the whole rule set. Any user can, as agreed: HA admin is needed
+    for too much else already. `rev` stops one person's save wiping out
+    another's made in the meantime."""
+    store, data = await _spam_store(hass)
+    if "rev" in msg and msg["rev"] != data.get("rev", 0):
+        connection.send_result(msg["id"], {"conflict": True, "current": data})
+        return
+    try:
+        clean = sf.validate(msg["settings"], data)
+    except sf.SpamFilterError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    data.clear()
+    data.update(clean)
+    await store.async_save(data)
+    connection.send_result(msg["id"], data)
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/spam_filter_recent",
+    vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=2000)),
+})
+@websocket_api.async_response
+async def ws_spam_filter_recent(hass, connection, msg):
+    """The newest received messages across every chat, so a rule can be
+    previewed before it's saved. Only what a matcher needs is returned."""
+    store = _get_store(hass, None)
+    if store is None:
+        connection.send_result(msg["id"], {"messages": []})
+        return
+    limit = msg["limit"]
+    out: list[dict] = []
+    for eid in list(store.get_message_index().keys()):
+        messages = await store._load_for_search(eid)  # noqa: SLF001
+        taken = 0
+        for m in reversed(messages):
+            if m.get("outgoing"):
+                continue
+            out.append({
+                "id": m.get("id"), "entity_id": eid, "sender": m.get("sender", ""),
+                "text": m.get("text", ""), "timestamp": m.get("timestamp", ""),
+                "room_author": m.get("room_author"),
+            })
+            taken += 1
+            if taken >= limit:
+                break
+    out.sort(key=lambda m: m["timestamp"] or "", reverse=True)
+    connection.send_result(msg["id"], {"messages": out[:limit]})

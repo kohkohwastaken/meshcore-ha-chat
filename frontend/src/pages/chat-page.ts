@@ -23,6 +23,10 @@ import '../components/contacts-dialog';
 import { loadUnverified, watchUnverified } from '../utils/unverified';
 import '../components/confirm-dialog';
 import '../components/message-panel';
+import '../components/spam-dialog';
+import type { SpamView } from '../components/spam-dialog';
+import { getSpamFilter } from '../api';
+import { EMPTY_SPAM, whyBlocked, hitLabel, type ChatKind, type ScopeChat, type SpamHit, type SpamSettings, type SpamTarget } from '../utils/spam-filter';
 import '../components/location-map';
 import type { PickedLocation } from '../components/share-pickers';
 import { DISPLAY_PREFS_EVENT, plainReactionMode, showPendingReactions, timestampFormat } from '../utils/display-prefs';
@@ -60,6 +64,13 @@ export class ChatPage extends LitElement {
   @state() private _ownContact?: { publicKey: string; name: string };
   /** The message open in the message panel (sheet on phones, side panel on desktop). */
   @state() private _selMsgId: string | null = null;
+  /** Shared spam filter settings, and the open spam window, if any. */
+  @state() private _spam: SpamSettings = EMPTY_SPAM;
+  @state() private _spamView: SpamView | null = null;
+  /** Folded runs of blocked messages the user has opened (first message id). */
+  @state() private _spamOpen = new Set<string>();
+  private _spamHits = new Map<string, SpamHit>();
+  private _spamRuns = new Map<string, number>();
   /** Quotes worked out per message; cleared when the loaded messages change. */
   private _quoteCache = new Map<string, ReturnType<typeof findQuoted>>();
   private _quoteCacheKey = '';
@@ -177,6 +188,16 @@ export class ChatPage extends LitElement {
    */
 
   static styles = css`
+    .spam-fold { display: flex; justify-content: center; margin: 6px 0; }
+    .spam-fold button { font: inherit; font-size: 12.5px; color: var(--secondary-text-color); background: rgba(127, 127, 127, .12);
+      border: 1px dashed var(--divider-color, #555); border-radius: 14px; padding: 4px 12px; cursor: pointer; }
+    .spam-msgs { opacity: .55; }
+    .spam-why { font-size: 11.5px; color: var(--secondary-text-color); margin: -2px 0 6px 12px; }
+    .spam-why a { color: var(--primary-color, #03a9f4); }
+    .spam-btn { position: relative; }
+    .spam-count { position: absolute; top: 2px; right: 0; font-size: 10px; min-width: 14px; height: 14px; line-height: 14px; border-radius: 7px;
+      background: var(--warning-color, #ff9800); color: #000; padding: 0 3px; box-sizing: border-box; }
+
     .room-status {
       display: flex;
       align-items: center;
@@ -875,6 +896,7 @@ export class ChatPage extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this._refreshPreviews(0);
+    void this._loadSpam();
     if (this.hass) {
       void loadUnverified(this.hass, this.config?.entry_id);
       watchUnverified(this.hass, this.config?.entry_id);
@@ -1282,12 +1304,12 @@ export class ChatPage extends LitElement {
                 <button class="back-button" @click=${() => (this._narrowShowMessages = false)}>← Back</button>
                 <span class="narrow-conv-name">${this._getConversationName()}${this._renderScopeChip()}${this._renderRoomStatus()}</span>
                 <div class="chat-header-actions">
-                  ${this._renderRoomCheck()}<button class="header-action-btn" title="Search messages" aria-label="Search messages" @click=${() => { this._searchOpen = !this._searchOpen; }}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>${this._renderReactionsToggle()}${this._renderConvMenu()}
+                  ${this._renderRoomCheck()}<button class="header-action-btn" title="Search messages" aria-label="Search messages" @click=${() => { this._searchOpen = !this._searchOpen; }}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>${this._renderReactionsToggle()}${this._renderSpamButton()}${this._renderConvMenu()}
                 </div>
               </div>
               ${this._renderChatArea()}
             </div>
-            ${this._renderMessagePanel('sheet')}
+            ${this._renderMessagePanel('sheet')}${this._renderSpamDialog()}
             ${this._renderDeleteConfirm()}
           </div>
         `;
@@ -1366,13 +1388,13 @@ export class ChatPage extends LitElement {
                 ${this._getConversationName()}${this._renderScopeChip()}${this._renderRoomStatus()}
               </div>
               <div class="chat-header-actions">
-                ${this._renderRoomCheck()}<button class="header-action-btn" title="Search messages" aria-label="Search messages" @click=${() => { this._searchOpen = !this._searchOpen; }}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>${this._renderReactionsToggle()}${this._renderConvMenu()}
+                ${this._renderRoomCheck()}<button class="header-action-btn" title="Search messages" aria-label="Search messages" @click=${() => { this._searchOpen = !this._searchOpen; }}><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>${this._renderReactionsToggle()}${this._renderSpamButton()}${this._renderConvMenu()}
               </div>
             </div>
           ` : ''}
           ${this._renderChatArea()}
         </div>
-        ${this._renderMessagePanel('side')}
+        ${this._renderMessagePanel('side')}${this._renderSpamDialog()}
         ${this._searchOpen ? html`
           <div class="search-panel">
             <meshcore-message-search
@@ -1401,6 +1423,101 @@ export class ChatPage extends LitElement {
     `;
   }
 
+  private async _loadSpam(): Promise<void> {
+    if (!this.hass) return;
+    try { this._spam = await getSpamFilter(this.hass); } catch { /* older backend: filter stays off */ }
+  }
+
+  /** Every chat, for the spam filter's "Applies to". */
+  private _spamChats(): ScopeChat[] {
+    return this.conversations.flatMap((c): ScopeChat[] => {
+      if (!('pubkey_prefix' in c)) {
+        const ch = c as Channel;
+        return [{ id: String(ch.channel_idx), kind: 'channel', name: ch.name || `Channel ${ch.channel_idx}` }];
+      }
+      const ct = c as Contact;
+      if (ct.type === 2) return []; // repeaters don't chat
+      return [{ id: ct.pubkey_prefix, kind: ct.type === 3 ? 'room' : 'dm', name: ct.adv_name || ct.pubkey_prefix }];
+    });
+  }
+
+  private _spamChat(): ScopeChat | undefined {
+    if (!this.selectedId) return undefined;
+    const kind: ChatKind = this._isChannelSelected() ? 'channel' : this._selectedRoom() ? 'room' : 'dm';
+    return this._spamChats().find((c) => c.id === this.selectedId && c.kind === kind)
+      ?? { id: this.selectedId, kind, name: this.selectedId };
+  }
+
+  private _spamTarget(m: ChatMessage, chat = this._spamChat()): SpamTarget | null {
+    if (!chat || m.isOutgoing || m.isSystem) return null;
+    const key = chat.kind === 'dm' ? chat.id : chat.kind === 'room' ? m.roomAuthor : undefined;
+    return { id: m.id, chatId: chat.id, kind: chat.kind, text: m.text ?? '', sender: m.sender ?? '', key };
+  }
+
+  /** Apply the spam filter to the shown messages: drop them, or fold runs into one line. */
+  private _applySpam(messages: ChatMessage[]): ChatMessage[] {
+    this._spamHits = new Map();
+    this._spamRuns = new Map();
+    if (this._spam.mode === 'off' || !this._spam.rules.length) return messages;
+    const chat = this._spamChat();
+    for (const m of messages) {
+      const t = this._spamTarget(m, chat);
+      const h = t && whyBlocked(this._spam, t);
+      if (h) this._spamHits.set(m.id, h);
+    }
+    if (!this._spamHits.size) return messages;
+    if (this._spam.mode === 'hidden') return messages.filter((m) => !this._spamHits.has(m.id));
+    const out: ChatMessage[] = [];
+    let run: ChatMessage[] = [];
+    const marker = (id: string, at: Date): ChatMessage => ({ id, sender: '', text: '', timestamp: at, isOutgoing: false, isSystem: true, raw: '', mentions: [] });
+    const flush = () => {
+      if (!run.length) return;
+      const key = run[0].id;
+      this._spamRuns.set(key, run.length);
+      out.push(marker(`spam-run:${key}`, run[0].timestamp));
+      if (this._spamOpen.has(key)) {
+        out.push(...run);
+        out.push(marker(`spam-end:${key}`, run[run.length - 1].timestamp));
+      }
+      run = [];
+    };
+    for (const m of messages) {
+      if (this._spamHits.has(m.id)) run.push(m);
+      else { flush(); out.push(m); }
+    }
+    flush();
+    return out;
+  }
+
+  private _openSpam(view: SpamView): void {
+    this._convMenuOpen = false;
+    this._spamView = view;
+  }
+
+  private _spamFor(id: string, kind: 'mark' | 'notspam'): void {
+    const m = this._messageStore?.messages.find((x) => x.id === id);
+    const t = m && this._spamTarget(m);
+    if (t) this._openSpam({ kind, target: t });
+  }
+
+  private _renderSpamDialog() {
+    if (!this._spamView) return html``;
+    return html`<meshcore-spam-dialog .hass=${this.hass} .settings=${this._spam} .chats=${this._spamChats()}
+      .current=${this._spamChat()} .view=${this._spamView}
+      @spam-changed=${(e: CustomEvent) => { this._spam = (e.detail as { settings: SpamSettings }).settings; }}
+      @spam-closed=${() => { this._spamView = null; }}></meshcore-spam-dialog>`;
+  }
+
+  /** "Spam filter" in the header: shows the mode and how many are hidden here. */
+  private _renderSpamButton() {
+    if (this._spam.mode === 'off') return html``;
+    const chat = this._spamChat();
+    const n = (this._messageStore?.messages ?? []).filter((m) => { const t = this._spamTarget(m, chat); return !!t && !!whyBlocked(this._spam, t); }).length;
+    return html`<button class="header-action-btn spam-btn" title=${`Spam filter: on${n ? ` · ${n} blocked here` : ''}`} aria-label="Spam filter"
+      @click=${() => this._openSpam({ kind: 'settings' })}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>${n ? html`<span class="spam-count">${n}</span>` : ''}</button>`;
+  }
+
   /** The tapped message's panel: a bottom sheet on phones, a column beside the chat on desktop. */
   private _renderMessagePanel(mode: 'sheet' | 'side') {
     if (!this._selMsgId || !this._messageStore) return html``;
@@ -1419,6 +1536,9 @@ export class ChatPage extends LitElement {
       .timestampFormat=${timestampFormat(this.config?.timestamp_format ?? 'relative')}
       .senderConversation=${contact && contact.pubkey_prefix !== this.selectedId ? contact.pubkey_prefix : undefined}
       .replyBlocked=${this._replyBlock(msg)}
+      ?spamBlocked=${this._spamHits.has(msg.id)}
+      @mark-spam=${(e: CustomEvent) => { e.stopPropagation(); this._spamFor((e.detail as { id: string }).id, 'mark'); }}
+      @not-spam=${(e: CustomEvent) => { e.stopPropagation(); this._spamFor((e.detail as { id: string }).id, 'notspam'); }}
       @panel-close=${() => { this._selMsgId = null; }}
       @react-to-message=${(e: CustomEvent) => { e.stopPropagation(); this._onReact(e); }}
       @reply-to-sender=${(e: CustomEvent) => { e.stopPropagation(); this._onReplyToSender(e); }}
@@ -1462,7 +1582,7 @@ export class ChatPage extends LitElement {
       showPending: showPendingReactions(),
     });
     this._reactions = reactions;
-    const renderItems = buildRenderItems(messages, {
+    const renderItems = buildRenderItems(this._applySpam(messages), {
       group_messages: this.config?.group_messages ?? true,
       group_timeout: this.config?.group_timeout ?? 300,
       show_date_separators: this.config?.show_date_separators ?? true,
@@ -1780,7 +1900,20 @@ export class ChatPage extends LitElement {
         dividerInserted = true;
       }
 
-      results.push(html`
+      const first = item.group.messages[0];
+      if (first?.id.startsWith('spam-run:')) {
+        const key = first.id.slice(9);
+        const n = this._spamRuns.get(key) ?? 0;
+        const open = this._spamOpen.has(key);
+        results.push(html`<div class="spam-fold"><button @click=${() => {
+          const s = new Set(this._spamOpen); open ? s.delete(key) : s.add(key); this._spamOpen = s;
+        }}>${n} blocked message${n === 1 ? '' : 's'} · ${open ? 'Hide' : 'Show'}</button></div>`);
+        messageIdx++;
+        continue;
+      }
+      if (first?.id.startsWith('spam-end:')) { messageIdx++; continue; }
+      const hits = item.group.messages.map((m: ChatMessage) => [m, this._spamHits.get(m.id)] as const).filter(([, h]: readonly [ChatMessage, SpamHit | undefined]) => h);
+      const bubble = html`
         <meshcore-message-bubble
           .group=${item.group}
           .getHass=${this._getHass}
@@ -1790,7 +1923,8 @@ export class ChatPage extends LitElement {
           .entryId=${this.config?.entry_id}
           ?isChannel=${isChannel}
           .timestampFormat=${timestampFormat(this.config?.timestamp_format ?? 'relative')}></meshcore-message-bubble>
-      `);
+      `;
+      results.push(hits.length ? html`<div class="spam-msgs">${bubble}${hits.map(([m, h]: readonly [ChatMessage, SpamHit | undefined]) => html`<div class="spam-why">${hits.length > 1 ? `"${m.text.slice(0, 30)}${m.text.length > 30 ? '…' : ''}" · ` : ''}Blocked by ${hitLabel(h!)} · <a href="#" @click=${(e: Event) => { e.preventDefault(); this._spamFor(m.id, 'notspam'); }}>Not spam</a></div>`)}</div>` : bubble);
       messageIdx++;
     }
 
@@ -2257,6 +2391,7 @@ export class ChatPage extends LitElement {
               <button role="menuitem" @click=${() => { this._convMenuOpen = false; this._roomPrompt = 'password'; this._roomChangePw = true; }}>${this._roomState(this._selectedRoom())?.remembered ? 'Change room password…' : 'Log in with a password…'}</button>
               ${this._roomState(this._selectedRoom())?.remembered ? html`<button role="menuitem" @click=${() => this._forgetRoomPassword()}>Forget saved room password</button>` : ''}` : ''}
             <button role="menuitem" @click=${() => this._convAction('search')}>Search this conversation</button>
+            <button role="menuitem" @click=${() => this._openSpam({ kind: 'settings' })}>Spam filter${this._spam.mode === 'off' ? ' (off)' : this._spam.mode === 'line' ? ' (on · show a line)' : ' (on · hidden)'}…</button>
             <button role="menuitem" class="danger" @click=${() => this._convAction('delete')}>${isChannel ? 'Clear chat history' : 'Delete chat'}</button>
           </div>` : ''}
       </span>

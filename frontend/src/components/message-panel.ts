@@ -15,7 +15,7 @@ import './emoji-picker';
  *
  * Fires (bubbling, composed): panel-close, react-to-message {emoji,msg},
  * reply-to-sender {mention,sender,text}, resend-message {text}, delete-message {id},
- * open-conversation {id}.
+ * open-conversation {id}, mark-spam {id}, not-spam {id}.
  */
 @customElement('meshcore-message-panel')
 export class MeshCoreMessagePanel extends LitElement {
@@ -31,6 +31,8 @@ export class MeshCoreMessagePanel extends LitElement {
   /** Why Reply is unavailable for this message, if it is. */
   @property({ type: String }) replyBlocked?: string;
   @state() private _replyWhy = false;
+  /** The message is hidden by the spam filter (offers Not spam instead of Mark as spam). */
+  @property({ type: Boolean }) spamBlocked = false;
 
   @state() private _picker = false;
   /** Desktop: the reaction buttons open from the React button. */
@@ -284,6 +286,9 @@ export class MeshCoreMessagePanel extends LitElement {
         <button class="act" @click=${this._copy}>${this._icon('M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z')}${this._copied ? 'Copied' : 'Copy'}</button>
         ${mapAvailable && !side ? html`<button class="act ${this._showMap ? 'on' : ''}" aria-expanded=${this._showMap} @click=${() => { this._showMap = !this._showMap; }}>${this._icon('M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z')}Route</button>` : ''}
         ${!m.isOutgoing && this.senderConversation ? html`<button class="act" @click=${() => { this._emit('open-conversation', { id: this.senderConversation }); this._close(); }}>${this._icon('M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z')}Message</button>` : ''}
+        ${!m.isOutgoing && !m.isSystem ? html`<button class="act" @click=${() => { this._emit(this.spamBlocked ? 'not-spam' : 'mark-spam', { id: m.id }); this._close(); }}>${this._icon(this.spamBlocked
+          ? 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z'
+          : 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm1 15h-2v-2h2v2zm0-4h-2V7h2v5z')}${this.spamBlocked ? 'Not spam' : 'Mark as spam'}</button>` : ''}
       </div>
       ${this.replyBlocked && this._replyWhy ? html`<div class="reply-why" role="note">${this.replyBlocked}</div>` : ''}
       ${unheard ? html`<div class="reply-why" role="note">Reactions are off for this message because nobody was heard receiving it. Resend it first, or delete it.</div>` : ''}

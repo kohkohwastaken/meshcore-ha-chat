@@ -1,3 +1,4 @@
+import type { SpamSettings } from './utils/spam-filter';
 import type {
   HomeAssistant,
   MeshCoreDevice,
@@ -1156,4 +1157,17 @@ export function repeaterAction(hass: HomeAssistant, prefix: string, action: 'adv
 }
 export function repeaterUsers(hass: HomeAssistant, prefix: string, entryId?: string): Promise<RepeaterReply> {
   return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_users', target_prefix: prefix }, entryId));
+}
+
+// ── Spam filter (shared by everyone on this Home Assistant) ──
+export interface SpamRecent { id?: string; entity_id: string; sender: string; text: string; timestamp: string; room_author?: string | null }
+export function getSpamFilter(hass: HomeAssistant): Promise<SpamSettings> {
+  return hass.callWS({ type: 'meshcore_chat/spam_filter_get' });
+}
+/** Save the whole rule set. A `conflict` reply means someone else saved first. */
+export function setSpamFilter(hass: HomeAssistant, settings: SpamSettings): Promise<SpamSettings & { conflict?: boolean; current?: SpamSettings }> {
+  return hass.callWS({ type: 'meshcore_chat/spam_filter_set', settings, rev: settings.rev });
+}
+export function getSpamRecent(hass: HomeAssistant, limit = 500): Promise<{ messages: SpamRecent[] }> {
+  return hass.callWS({ type: 'meshcore_chat/spam_filter_recent', limit });
 }

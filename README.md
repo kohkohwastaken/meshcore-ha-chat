@@ -23,6 +23,7 @@ The panel has five tabs. On a phone they move to a bar along the bottom.
 - **Delete** a single message or a whole conversation, with a confirmation first.
 - **Rooms** (room servers): opening one logs you in and catches you up on posts you missed, showing who wrote each post. Nothing is sent in the background: use ⟳ Check for new posts when you want an update. The panel warns you if you're read-only or if the room has stopped sending to you.
 - **Search** within a conversation, unread counts, and delivery status (Sent, Repeated, Waiting) with Resend.
+- **Spam filter** (⋯ → Spam filter, or tap a message → Mark as spam): rules made of words or phrases (contains or whole word), regex, sender name or sender key, combined with AND, OR and NOT, each applying to the chats you pick. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're never deleted, and Not spam undoes it. One shared rule set for everyone using this Home Assistant. Off by default.
 
 ### 👥 Contacts
 

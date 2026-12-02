@@ -2,6 +2,18 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.2
+
+**Spam filter** (off by default). Open it from ⋯ → *Spam filter*, the shield in the chat header (shown while it's on, with how many are blocked in that chat), or tap a message → **Mark as spam**.
+- **Modes**: Off · On, show a line ("3 blocked messages · Show") · On, hidden. Blocked messages are never deleted.
+- **Rules** have a name and conditions: *word or phrase* (contains / whole word), *regex*, *sender name*, *sender key*, each of which can be negated (doesn't contain, is not…). Conditions in a box must all match (AND); the rule blocks if any box matches (OR).
+- **Applies to**: All chats, or per type (Channels / Rooms / DMs) with "All" or picked chats, searchable.
+- **Before saving**, a preview shows which of your last 500 received messages it would hide. A test box shows which rule would catch a pasted message.
+- **Mark as spam** offers the exact text, a phrase from it (tap the words), the sender by name, or by key (DMs and rooms only, as channel messages carry no key), into a new rule or added to an existing one.
+- **Not spam** (on a blocked message): show just this message, remove the part of the rule that matched, edit the rule, or turn it off.
+- One shared rule set for everyone using this Home Assistant, editable by any user. If two people save at once, the second is told and shown the latest version rather than overwriting it.
+- Not yet: unread counts and chat list previews still include blocked messages.
+
 ## 0.4.15-beta.1
 
 **Companion: Edit → Review → Confirm**, like repeaters:
