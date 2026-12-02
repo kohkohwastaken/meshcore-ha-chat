@@ -1036,7 +1036,7 @@ export class DevicesPage extends LitElement {
             ? html`<span style="color:var(--warning-color,#ff9800)">⚠ ${bad.length} need${bad.length === 1 ? 's' : ''} attention</span>`
             : html`<span style="color:var(--success-color,#4caf50)">all OK</span>`}</span>
           <span style="flex:1"></span>
-          ${rows.length > 1 ? html`<button class="link-btn" @click=${() => { this._overview = !this._overview; }}>${this._overview ? 'Hide list ▴' : `Show all ${rows.length} ▾`}</button>` : nothing}
+          <button class="link-btn" @click=${() => { this._overview = !this._overview; }}>${this._overview ? 'Hide list ▴' : rows.length === 1 ? 'Show list ▾' : `Show all ${rows.length} ▾`}</button>
           <button class="action-btn" title="Add or remove repeaters in the MeshCore integration" @click=${this._openManage}>＋</button>
         </div>
         ${this._overview ? html`<div class="fleet-table"><table>

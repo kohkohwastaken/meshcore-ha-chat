@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.8
+
+- Repeaters: the list toggle is shown with a single repeater too ("Show list ▾").
+
 ## 0.4.14-beta.7
 
 - **"My radio" is now "Companion"** (tab, README and instructions).
