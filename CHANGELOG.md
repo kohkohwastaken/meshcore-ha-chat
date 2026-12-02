@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.6
+
+- **Simpler top of the Repeaters tab**: the row of small repeater cards is gone. One wide bar says e.g. "3 repeaters · ⚠ 1 needs attention" (or "all OK"), with **Show all 3 ▾** to open the sortable list. Picking a repeater opens it and folds the list away. The list now works on phones too (fewer columns).
+
 ## 0.4.14-beta.5
 
 For MeshCore integration 3.0.6:

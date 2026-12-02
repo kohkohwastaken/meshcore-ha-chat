@@ -5,7 +5,7 @@ import { panelStyles } from '../styles';
 import type { HomeAssistant, PanelConfig, ManagedDevice, MeshCoreDevice, NeighborInfo, Contact } from '../types';
 import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, type RepeaterSettingsState } from '../api';
 import '../components/repeater-view';
-import { repeaterIssues, issueLevel, ago as agoSecs } from '../utils/repeater';
+import { repeaterIssues, ago as agoSecs } from '../utils/repeater';
 import '../components/sensor-tile';
 import '../components/node-summary';
 import '../components/snr-chart';
@@ -138,7 +138,7 @@ export class DevicesPage extends LitElement {
     .fleet-table tr.on { background: rgba(3,169,244,.08); }
     .dim { color: var(--secondary-text-color); font-size: 11.5px; }
     .link-btn { background: none; border: 0; color: var(--primary-color); cursor: pointer; font: inherit; font-size: 12.5px; padding: 0; }
-    @media (max-width: 700px) { .fleet-ov, .fleet-table { display: none; } }
+    @media (max-width: 700px) { .fleet-table th:nth-child(3), .fleet-table td:nth-child(3), .fleet-table th:nth-child(5), .fleet-table td:nth-child(5) { display: none; } }
     .nb-card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 14px 18px; margin-top: 16px; }
     .nb-head { display: flex; align-items: center; gap: 8px; }
     .nb-note { font-size: 12.5px; color: var(--secondary-text-color); margin: 6px 0; }
@@ -1024,25 +1024,17 @@ export class DevicesPage extends LitElement {
     return html`
       <div class="fleet-card">
         <div class="fleet-head">
-          <span class="fleet-count">${rows.length} device${rows.length === 1 ? '' : 's'} · ${bad.length
+          <span class="fleet-count"><b style="color:var(--primary-text-color)">${rows.length} ${repeaters.length === rows.length ? `repeater${rows.length === 1 ? '' : 's'}` : `device${rows.length === 1 ? '' : 's'}`}</b> · ${bad.length
             ? html`<span style="color:var(--warning-color,#ff9800)">⚠ ${bad.length} need${bad.length === 1 ? 's' : ''} attention</span>`
             : html`<span style="color:var(--success-color,#4caf50)">all OK</span>`}</span>
           <span style="flex:1"></span>
-          <button class="link-btn fleet-ov" @click=${() => { this._overview = !this._overview; }}>${this._overview ? 'Hide overview ▴' : 'Overview ▾'}</button>
+          ${rows.length > 1 ? html`<button class="link-btn" @click=${() => { this._overview = !this._overview; }}>${this._overview ? 'Hide list ▴' : `Show all ${rows.length} ▾`}</button>` : nothing}
           <button class="action-btn" title="Add or remove repeaters in the MeshCore integration" @click=${this._openManage}>＋</button>
         </div>
-        <div class="strip">${rows.map((o) => {
-          const lvl = issueLevel(o.issues);
-          return html`<button class="mc ${o === sel ? 'on' : ''} ${lvl}" title=${o.issues.join(', ') || 'OK'} @click=${() => { this._openPrefix = o.d.pubkey_prefix; }}>
-            <span class="mc-top"><span class="mc-dot" style="background:${o.online === true ? 'var(--success-color,#4caf50)' : o.online === false ? 'var(--error-color,#f44336)' : 'var(--disabled-text-color,#888)'}"></span><b>${o.d.name}</b></span>
-            <span class="mc-bat"><span style="width:${Math.max(3, o.battery ?? 0)}%;background:${o.battery === null ? 'transparent' : o.battery < 20 ? 'var(--error-color,#f44336)' : o.battery < 40 ? 'var(--warning-color,#ff9800)' : 'var(--success-color,#4caf50)'}"></span></span>
-            <span class="mc-sub">${o.battery !== null ? `${Math.round(o.battery)}% · ` : ''}${o.online === false ? 'offline' : o.lastS !== null ? agoSecs(o.lastS) : o.type === 'client' ? 'client' : ''}${o.issues.length && o.online !== false ? html` · <span style="color:${lvl === 'err' ? 'var(--error-color,#f44336)' : 'var(--warning-color,#ff9800)'}">⚠ ${o.issues[0]}</span>` : nothing}${o.guest ? ' · guest' : ''}</span>
-          </button>`;
-        })}</div>
         ${this._overview ? html`<div class="fleet-table"><table>
           <thead><tr>${th('name', 'Device')}${th('bat', 'Battery')}${th('last', 'Last answered')}${th('attn', 'Status')}<th>Firmware</th></tr></thead>
-          <tbody>${rows.map((o) => html`<tr class=${o === sel ? 'on' : ''} @click=${() => { this._openPrefix = o.d.pubkey_prefix; }}>
-            <td><b>${o.d.name}</b>${o.type === 'client' ? html` <span class="dim">client</span>` : nothing}${o.guest ? html` <span class="dim">guest</span>` : nothing}</td>
+          <tbody>${rows.map((o) => html`<tr class=${o === sel ? 'on' : ''} @click=${() => { this._openPrefix = o.d.pubkey_prefix; this._overview = false; }}>
+            <td><span class="mc-dot" style="display:inline-block;margin-right:6px;background:${o.online === true ? 'var(--success-color,#4caf50)' : o.online === false ? 'var(--error-color,#f44336)' : 'var(--disabled-text-color,#888)'}"></span><b>${o.d.name}</b>${o.type === 'client' ? html` <span class="dim">client</span>` : nothing}${o.guest ? html` <span class="dim">guest</span>` : nothing}</td>
             <td>${o.battery !== null ? `${Math.round(o.battery)}%` : '—'}</td>
             <td>${o.lastS !== null ? agoSecs(o.lastS) : '—'}</td>
             <td>${o.issues.length ? o.issues.join(', ') : 'OK'}</td>
