@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.14-beta.10
+
+- Repeaters: the Location and Radio transmission settings **Edit** buttons sit at the bottom of their cards (lined up), and the Edit buttons no longer have a pencil.
+
 ## 0.4.14-beta.9
 
 - Repeaters: **Find neighbours** is only offered when the MeshCore integration collects neighbours for that repeater (*Enable Neighbor Entities*). Otherwise the card explains where to turn it on, instead of sending a request whose results you couldn't see.

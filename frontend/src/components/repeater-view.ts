@@ -79,7 +79,8 @@ export class RepeaterView extends LitElement {
     .prog { margin-top: 8px; min-height: 18px; font-size: 12.5px; color: var(--secondary-text-color); }
     .card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px 18px; margin-top: 16px; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .two .card { margin-top: 16px; }
+    .two .card { margin-top: 16px; display: flex; flex-direction: column; }
+    .actions.bottom { justify-content: flex-end; margin-top: auto; padding-top: 14px; }
     @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
     .ttl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
     .ttl h3 { margin: 0; font-size: 16px; }
@@ -350,7 +351,7 @@ export class RepeaterView extends LitElement {
         ${this._row('Solar charging', pw ? (pw.solar === null || pw.solar === undefined ? html`<span class="dash">board can't tell</span>` : pw.solar ? html`<span class="badge ok">Charging</span>` : 'Not charging') : undefined)}
         ${this._row('Last start', boot ? boot.start ?? html`<span class="dash">not reported</span>` : undefined)}
         ${this._row('Last shutdown', boot ? (boot.stop ? html`${boot.stop}${/low.?volt/i.test(boot.stop) ? html` <span class="badge warn">battery ran flat</span>` : nothing}` : html`<span class="dash">not reported</span>`) : undefined)}
-        ${this._row('Regions', html`${this._v('region') ? html`<span title=${String(this._v('region'))}>${describeRegions(String(this._v('region'))).summary || this._v('region')}</span>` : html`<span class="dash">—</span>`}${this._admin ? html` <button class="b" style="padding:1px 8px" ?disabled=${this._busy} title="Reads the regions first (1 message)" @click=${this._editRegions}>✏️</button>` : nothing}`, 'Which areas this repeater serves. "All traffic" means no regions are set up, so it repeats everything. Hover the value to see the raw setting.')}
+        ${this._row('Regions', html`${this._v('region') ? html`<span title=${String(this._v('region'))}>${describeRegions(String(this._v('region'))).summary || this._v('region')}</span>` : html`<span class="dash">—</span>`}${this._admin ? html` <button class="b" style="padding:1px 8px" ?disabled=${this._busy} title="Reads the regions first (1 message)" @click=${this._editRegions}>Edit</button>` : nothing}`, 'Which areas this repeater serves. "All traffic" means no regions are set up, so it repeats everything. Hover the value to see the raw setting.')}
         ${this._row('Default scope', this._at('default_scope') !== undefined ? (this._v('default_scope') ? hashName(String(this._v('default_scope'))) : 'None') : undefined,
           'The region stamped on messages this repeater sends itself (its adverts). Needs firmware 1.15 or newer.')}
         ${this._row('Owner info', this._v('owner') ? `"${this._v('owner')}"` : undefined)}
@@ -373,8 +374,7 @@ export class RepeaterView extends LitElement {
     const policy = this._v<string | null>('gps_advert');
     const read = this._at('lat') !== undefined;
     return html`<div class="card">
-      <div class="ttl"><h3>Location</h3>${this._stamp('location')}
-        <button class="b" ?disabled=${!this._admin || this._busy} title=${this._admin ? 'Reads the current values first' : 'Needs the admin password'} @click=${this._editLocation}>✏️ Edit</button></div>
+      <div class="ttl"><h3>Location</h3>${this._stamp('location')}</div>
       ${loc && (loc.lat || loc.lon) ? html`<meshcore-location-map fill .getHass=${() => this.hass} .lat=${loc.lat} .lon=${loc.lon} .label=${this.device.name}></meshcore-location-map>` : nothing}
       ${this._row(read ? 'Location' : 'Location (from last advert)', loc ? `${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}` : undefined)}
       ${read && gps?.available === false
@@ -382,6 +382,7 @@ export class RepeaterView extends LitElement {
         : html`${this._row('Location source', policy === undefined ? undefined : policy === 'share' ? 'Built-in GPS' : 'Manual')}
           ${this._row('Share in adverts', policy === undefined ? undefined : policy === 'none' ? 'No' : 'Yes')}
           ${this._row('GPS status', gps === undefined ? undefined : gps.on ? `On · ${gps.fix ? 'fix' : 'no fix'} · ${gps.sats ?? 0} satellites` : 'Off')}`}
+      <div class="actions bottom"><button class="b" ?disabled=${!this._admin || this._busy} title=${this._admin ? 'Reads the current values first' : 'Needs the admin password'} @click=${this._editLocation}>Edit</button></div>
     </div>`;
   }
 
@@ -389,8 +390,7 @@ export class RepeaterView extends LitElement {
     const r = this._v<RadioSettings>('radio');
     const adv = this._v<number>('advert_interval'), fadv = this._v<number>('flood_advert_interval');
     return html`<div class="card">
-      <div class="ttl"><h3>Radio transmission settings</h3>${this._stamp('radio')}
-        <button class="b" ?disabled=${!this._admin || this._busy} title=${this._admin ? 'Reads the current values first (6 messages)' : 'Needs the admin password'} @click=${this._editRadio}>✏️ Edit</button></div>
+      <div class="ttl"><h3>Radio transmission settings</h3>${this._stamp('radio')}</div>
       ${this._row('Frequency (MHz)', r?.freq)}${this._row('Bandwidth (kHz)', r?.bw)}
       ${this._row('Spreading factor', r?.sf)}${this._row('Coding rate', r?.cr)}
       ${this._row('TX power (dBm)', this._v('tx'))}
@@ -398,6 +398,7 @@ export class RepeaterView extends LitElement {
       ${this._row('Local advert', adv === undefined ? undefined : adv === 0 ? 'Off' : `every ${adv} min`)}
       ${this._row('Flood advert', fadv === undefined ? undefined : fadv === 0 ? 'Off' : `every ${fadv} h`)}
       ${this._row('Flood max hops', this._v('flood_max'))}
+      <div class="actions bottom"><button class="b" ?disabled=${!this._admin || this._busy} title=${this._admin ? 'Reads the current values first (6 messages)' : 'Needs the admin password'} @click=${this._editRadio}>Edit</button></div>
     </div>`;
   }
 
