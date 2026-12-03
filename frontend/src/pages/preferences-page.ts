@@ -4,7 +4,7 @@ import type { HomeAssistant } from '../types';
 import { getSpamFilter, setSpamFilter } from '../api';
 import '../components/spam-dialog';
 import type { SpamView } from '../components/spam-dialog';
-import { EMPTY_SPAM, SPAM_CHANGED, announceSpam, rulePlain, scopeText, type ScopeChat, type SpamMode, type SpamSettings } from '../utils/spam-filter';
+import { EMPTY_SPAM, SPAM_CHANGED, announceSpam, type ScopeChat, type SpamMode, type SpamSettings } from '../utils/spam-filter';
 import { setTrackableChannelLimit, trackableChannelLimit } from '../utils/message-limit';
 import {
   clockFormat, dateFormat, formatClock, formatDate, setClockFormat, setDateFormat,
@@ -72,18 +72,15 @@ export class PreferencesPage extends LitElement {
             ${modes.map(([k, l]) => html`<option value=${k} ?selected=${s.mode === k}>${l}</option>`)}
           </select>
         </label>
-        <div class="spam-rules">
-          ${s.rules.map((r) => html`<div class="spam-rule">
-            <input type="checkbox" title=${r.on ? 'On' : 'Off'} .checked=${r.on}
-              @change=${() => void this._spamSave({ ...s, rules: s.rules.map((x) => (x.id === r.id ? { ...x, on: !x.on } : x)) })}>
-            <span class="text"><span class="title">${r.name}</span><span class="help spam-sum" title=${rulePlain(r)}>${rulePlain(r)} · ${scopeText(r.scope)}</span></span>
-            <button @click=${() => { this._spamView = { kind: 'rule', rule: r }; }}>Edit</button>
-          </div>`)}
-          ${!s.rules.length ? html`<div class="help">No rules yet. Add one here, or tap a message in a chat and choose Mark as spam.</div>` : ''}
+        <div class="row">
+          <span class="text"><span class="title">Rules</span>
+            <span class="help">${s.rules.length
+              ? `${s.rules.length} rule${s.rules.length === 1 ? '' : 's'}, ${s.rules.filter((r) => r.on).length} switched on`
+              : 'No rules yet. Add one here, or tap a message in a chat and choose Mark as spam.'}</span></span>
         </div>
         <div class="spam-acts">
           <button @click=${() => { this._spamView = { kind: 'rule' }; }}>+ New rule</button>
-          <button @click=${() => { this._spamView = { kind: 'settings' }; }}>Manage rules, test, blocked messages…</button>
+          <button @click=${() => { this._spamView = { kind: 'settings' }; }}>Manage rules…</button>
         </div>
         ${this._spamErr ? html`<div class="help" style="color:var(--error-color)">${this._spamErr}</div>` : ''}
       </div>
@@ -112,12 +109,8 @@ export class PreferencesPage extends LitElement {
       margin: 0 auto;
       padding: 16px;
     }
-    .spam-rules { margin-top: 6px; }
-    .spam-rule { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--divider-color, #e0e0e0); }
-    .spam-rule .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .spam-sum { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .spam-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-    .spam-rule button, .spam-acts button { font: inherit; font-size: 13px; border-radius: 8px; padding: 5px 12px; cursor: pointer;
+    .spam-acts button { font: inherit; font-size: 13px; border-radius: 8px; padding: 5px 12px; cursor: pointer;
       border: 1px solid var(--divider-color, #444); background: transparent; color: var(--primary-text-color); }
     .card {
       background: var(--card-background-color);

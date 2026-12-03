@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.8
+
+- **Settings → Spam filter** no longer lists every rule. It shows the mode and a count ("12 rules, 9 switched on"), with **+ New rule** and **Manage rules…** for the full list.
+
 ## 0.4.15-beta.7
 
 - **Fix:** on the Nodes tab's map view, the list beside the map ignored the Sort menu and always showed the most recently heard first. It now follows Sort (last heard, name or key prefix), the same as the list view.
