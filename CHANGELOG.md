@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.7
+
+- **Fix:** on the Nodes tab's map view, the list beside the map ignored the Sort menu and always showed the most recently heard first. It now follows Sort (last heard, name or key prefix), the same as the list view.
+
 ## 0.4.15-beta.6
 
 **Spam filter: nested rules, a clearer Mark as spam, and a home in Settings.**

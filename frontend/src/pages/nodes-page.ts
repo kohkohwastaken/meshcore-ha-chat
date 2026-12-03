@@ -1202,13 +1202,23 @@ export class NodesPage extends LitElement {
     }
   }
 
+  /** Same order as the Sort menu (the server sorts the list view; the map's list is sorted here). */
+  private _compare = (a: Contact, b: Contact): number => {
+    if (this._sortBy === 'name') return (a.adv_name || '').trim().localeCompare((b.adv_name || '').trim(), undefined, { sensitivity: 'base' });
+    if (this._sortBy === 'prefix') return (a.pubkey_prefix || '').localeCompare(b.pubkey_prefix || '');
+    // As the server: adverts stamped over a day ahead count as unknown and go last.
+    const horizon = Date.now() / 1000 + 86400;
+    const heard = (c: Contact) => { const t = c.last_advert || 0; return t > 0 && t <= horizon ? t : 0; };
+    return heard(b) - heard(a);
+  };
+
   private _renderMap() {
     const q = this._searchQuery.trim().toLowerCase();
     const shown = this._heardMapContacts();
     const list = shown
       .filter((c) => !q || (c.adv_name || '').toLowerCase().includes(q) || (c.pubkey_prefix || '').toLowerCase().startsWith(q))
       .slice()
-      .sort((a, b) => (b.last_advert || 0) - (a.last_advert || 0))
+      .sort(this._compare)
       .slice(0, 300);
     const card = this._mapCard;
     return html`
