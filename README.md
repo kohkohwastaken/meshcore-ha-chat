@@ -73,6 +73,14 @@ Saved per browser: message display, reaction preferences, date and time format, 
 <td><b>Settings</b>: message, reaction, date and node preferences, saved per browser.</td>
 </tr>
 <tr>
+<td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-filter.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-filter.png" alt="Spam filter"></a></td>
+<td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-rule.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-rule.png" alt="Editing a spam rule"></a></td>
+</tr>
+<tr>
+<td><b>Spam filter</b>: show a line, hide completely or off, with each rule's catch count and recently blocked messages.</td>
+<td><b>Spam rules</b>: filters in And/Or groups that can nest, with a preview of what a change would hide.</td>
+</tr>
+<tr>
 <td colspan="2" align="center"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/contacts.png" alt="Contacts" width="360"><br><b>Contacts</b>: grouped contacts, discovered nodes, Add manually and Share my contact.</td>
 </tr>
 <tr>
