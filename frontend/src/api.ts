@@ -1176,3 +1176,14 @@ export function setSpamFilter(hass: HomeAssistant, settings: SpamSettings): Prom
 export function getSpamRecent(hass: HomeAssistant, limit = 500): Promise<{ messages: SpamRecent[] }> {
   return hass.callWS({ type: 'meshcore_chat/spam_filter_recent', limit });
 }
+
+// ── Favourite chats (per Home Assistant user) ──
+/** "ch:<channel idx>" for channels, "c:<key prefix>" for DMs and rooms. */
+export const favKey = (conv: Contact | Channel): string =>
+  'pubkey_prefix' in conv ? `c:${(conv as Contact).pubkey_prefix}` : `ch:${(conv as Channel).channel_idx}`;
+export async function getFavourites(hass: HomeAssistant): Promise<string[]> {
+  return (await hass.callWS<{ favourites: string[] }>({ type: 'meshcore_chat/favourites_get' })).favourites;
+}
+export async function setFavourites(hass: HomeAssistant, favourites: string[]): Promise<string[]> {
+  return (await hass.callWS<{ favourites: string[] }>({ type: 'meshcore_chat/favourites_set', favourites })).favourites;
+}

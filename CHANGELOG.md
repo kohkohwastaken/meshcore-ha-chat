@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.12
+
+- **Favourite chats.** Star any channel, room or DM and it moves into a **★ Favourites** section at the top of the chat list, in the order you starred them. Star from the ☆ that appears when you hover a chat, or from a chat's ⋯ menu → *Add to favourites* (the way on phones). Favourites are saved on the server for each Home Assistant user, so they follow you between devices, and other people keep their own. A favourite DM stays listed even with no messages yet. Search and the Unread filter still apply.
+
 ## 0.4.15-beta.11
 
 - **Import shows the filters, not a paragraph.** Pasted or loaded rules appear as the builder's And/Or boxes (read-only), with a count. **Open in the rule builder →** then opens it as a new, unsaved rule with its name and "Applies to" filled in (a name you already use gets " (2)"), so you can edit before saving. Importing into a group shows the same preview before adding.

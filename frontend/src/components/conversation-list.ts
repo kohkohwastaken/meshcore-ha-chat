@@ -2,7 +2,7 @@ import { LitElement, html, css } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, Channel } from '../types';
 import type { UnreadController } from '../chat/unread-controller';
-import type { ConversationPreview } from '../api';
+import { favKey, type ConversationPreview } from '../api';
 import { parseContact, parseLocation, parseReaction } from '../utils/rich-messages';
 import { UNVERIFIED_EVENT, unverifiedSince } from '../utils/unverified';
 // manage-dialog is loaded by chat-page
@@ -69,6 +69,8 @@ export class ConversationList extends LitElement {
   @property({ attribute: false }) previews: Record<string, ConversationPreview> = {};
   /** Whether the previews have loaded: empty DMs are only hidden once they have. */
   @property({ type: String }) previewsState: 'loading' | 'ok' | 'error' = 'ok';
+  /** This user's favourite chats, in their order (keys from favKey). */
+  @property({ attribute: false }) favourites: string[] = [];
   /** After a failed load: list every contact so a chat can still be opened. */
   @state() private _showAllDms = false;
 
@@ -297,6 +299,12 @@ export class ConversationList extends LitElement {
       font-size: 13px;
     }
 
+    .conversation-item { position: relative; }
+    .fav-btn { background: none; border: none; cursor: pointer; font-size: 17px; line-height: 1; padding: 4px; margin-left: 2px;
+      color: var(--secondary-text-color); opacity: 0; transition: opacity .12s; flex: none; }
+    .fav-btn.on { color: #ffc107; opacity: .9; }
+    .conversation-item:hover .fav-btn, .conversation-item:focus-within .fav-btn, .fav-btn:focus-visible { opacity: 1; }
+    @media (hover: none) { .fav-btn:not(.on) { display: none; } }
     .list-section {
       display: flex;
       align-items: center;
@@ -470,7 +478,8 @@ export class ConversationList extends LitElement {
       changedProperties.has('_query') ||
       changedProperties.has('previews') ||
       changedProperties.has('previewsState') ||
-      changedProperties.has('_showAllDms')
+      changedProperties.has('_showAllDms') ||
+      changedProperties.has('favourites')
     ) {
       this._updateFiltered();
     }
@@ -565,23 +574,27 @@ export class ConversationList extends LitElement {
     `;
   }
 
-  private _sections(): { channels: Array<Contact | Channel>; rooms: Array<Contact | Channel>; dms: Array<Contact | Channel> } {
-    const channels = this._filteredConversations.filter((c) => !('pubkey_prefix' in c));
+  private _sections(): { favs: Array<Contact | Channel>; channels: Array<Contact | Channel>; rooms: Array<Contact | Channel>; dms: Array<Contact | Channel> } {
+    const isFav = (c: Contact | Channel) => this.favourites.includes(favKey(c));
+    const favs = this._filteredConversations.filter(isFav)
+      .sort((a, b) => this.favourites.indexOf(favKey(a)) - this.favourites.indexOf(favKey(b)));
+    const rest = this._filteredConversations.filter((c) => !isFav(c));
+    const channels = rest.filter((c) => !('pubkey_prefix' in c));
     const byRecent = (a: Contact | Channel, b: Contact | Channel) => (this._previewFor(b)?.ts || '').localeCompare(this._previewFor(a)?.ts || '');
-    const contacts = this._filteredConversations.filter((c) => 'pubkey_prefix' in c) as Contact[];
+    const contacts = rest.filter((c) => 'pubkey_prefix' in c) as Contact[];
     const rooms = contacts.filter((c) => c.type === 3).sort(byRecent);
     const dms = contacts.filter((c) => c.type !== 3).sort(byRecent);
-    return { channels, rooms, dms };
+    return { favs, channels, rooms, dms };
   }
 
   private _renderSections() {
-    const { channels, rooms, dms } = this._sections();
-    if (!channels.length && !rooms.length && !dms.length) {
+    const { favs, channels, rooms, dms } = this._sections();
+    if (!favs.length && !channels.length && !rooms.length && !dms.length) {
       return html`<div class="empty-state"><div class="empty-text">${this._emptyMessage()}</div></div>`;
     }
     // Rows are indexed across both sections so roving focus still works.
     let idx = 0;
-    const section = (key: 'channels' | 'rooms' | 'dms', title: string, items: Array<Contact | Channel>, add: string) => {
+    const section = (key: 'favs' | 'channels' | 'rooms' | 'dms', title: string, items: Array<Contact | Channel>, add: string) => {
       const collapsed = this._collapsed.has(key);
       const unread = items.reduce((n, c) => n + this._getUnreadCount(
         'pubkey_prefix' in c ? (c as Contact).pubkey_prefix : String((c as Channel).channel_idx)), 0);
@@ -595,7 +608,7 @@ export class ConversationList extends LitElement {
             ${collapsed && unread === 0 ? html`<span class="section-count">${items.length}</span>` : ''}
           </button>
           <span class="section-tools">
-          ${key === 'rooms' ? '' : key === 'channels' ? html`<button
+          ${key === 'rooms' || key === 'favs' ? '' : key === 'channels' ? html`<button
           class="compose-btn section-cog"
           title="Manage channels"
           aria-label="Manage channels"
@@ -628,6 +641,7 @@ export class ConversationList extends LitElement {
       `;
     };
     return html`
+      ${favs.length ? section('favs', '★ Favourites', favs, '') : ''}
       ${section('channels', 'Channels', channels, 'Add a channel')}
       ${rooms.length ? section('rooms', 'Rooms', rooms, '') : ''}
       ${section('dms', 'Direct messages', dms, 'Contacts')}
@@ -684,6 +698,7 @@ export class ConversationList extends LitElement {
       : '#';
 
     const isActive = this.activeId === id;
+    const fav = this.favourites.includes(favKey(conv));
 
     const unread = this._getUnreadCount(id);
     const ariaLabel = unread > 0
@@ -722,6 +737,9 @@ export class ConversationList extends LitElement {
         ${unread > 0
           ? html`<div class="unread-badge" aria-hidden="true">${unread}</div>`
           : ''}
+        <button class="fav-btn ${fav ? 'on' : ''}" tabindex="-1"
+          title=${fav ? 'Remove from favourites' : 'Add to favourites'} aria-label=${fav ? `Remove ${name} from favourites` : `Add ${name} to favourites`}
+          @click=${(e: Event) => { e.stopPropagation(); this.dispatchEvent(new CustomEvent('favourite-toggled', { detail: { key: favKey(conv) }, bubbles: true, composed: true })); }}>${fav ? '★' : '☆'}</button>
       </div>
     `;
   }
@@ -750,6 +768,7 @@ export class ConversationList extends LitElement {
       // Direct messages only appear once there's a conversation to show
       // (searching, or "Show all contacts" after a failed load, finds every contact).
       const isRoom = isContact && (conv as Contact).type === 3;
+      if (this.favourites.includes(favKey(conv))) return true;
       if (isContact && !isRoom && this.previewsState !== 'ok' && !this._showAllDms && !q && this.activeId !== id) return false;
       if (isContact && !isRoom && this.previewsState === 'ok' && !this._previewFor(conv) && unread <= 0 && this.activeId !== id && !q) return false;
       return true;

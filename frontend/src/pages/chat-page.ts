@@ -25,7 +25,7 @@ import '../components/confirm-dialog';
 import '../components/message-panel';
 import '../components/spam-dialog';
 import type { SpamView } from '../components/spam-dialog';
-import { getSpamFilter } from '../api';
+import { getSpamFilter, getFavourites, setFavourites, favKey } from '../api';
 import { EMPTY_SPAM, SPAM_CHANGED, spamChatsFrom, whyBlocked, hitLabel, type ChatKind, type ScopeChat, type SpamHit, type SpamSettings, type SpamTarget } from '../utils/spam-filter';
 import '../components/location-map';
 import type { PickedLocation } from '../components/share-pickers';
@@ -67,6 +67,8 @@ export class ChatPage extends LitElement {
   /** Shared spam filter settings, and the open spam window, if any. */
   @state() private _spam: SpamSettings = EMPTY_SPAM;
   @state() private _spamView: SpamView | null = null;
+  /** This user's favourite chats (saved on the server, so they follow them between devices). */
+  @state() private _favourites: string[] = [];
   /** Folded runs of blocked messages the user has opened (first message id). */
   @state() private _spamOpen = new Set<string>();
   private _spamHits = new Map<string, SpamHit>();
@@ -897,6 +899,7 @@ export class ChatPage extends LitElement {
     super.connectedCallback();
     this._refreshPreviews(0);
     void this._loadSpam();
+    void this._loadFavourites();
     window.addEventListener(SPAM_CHANGED, this._onSpam);
     if (this.hass) {
       void loadUnverified(this.hass, this.config?.entry_id);
@@ -1320,6 +1323,8 @@ export class ChatPage extends LitElement {
           <div class="chat-layout narrow-list-only">
             <meshcore-conversation-list
               .conversations=${this.conversations}
+              .favourites=${this._favourites}
+              @favourite-toggled=${(e: CustomEvent) => void this._toggleFavourite((e.detail as { key: string }).key)}
               .activeId=${this.selectedId}
               .unread=${this.unread}
               .unreadCounts=${this.unread.counts}
@@ -1363,6 +1368,8 @@ export class ChatPage extends LitElement {
       <div class="chat-layout">
         <meshcore-conversation-list
           .conversations=${this.conversations}
+          .favourites=${this._favourites}
+          @favourite-toggled=${(e: CustomEvent) => void this._toggleFavourite((e.detail as { key: string }).key)}
           .activeId=${this.selectedId}
           .unread=${this.unread}
           .unreadCounts=${this.unread.counts}
@@ -1423,6 +1430,30 @@ export class ChatPage extends LitElement {
         ` : html``}
       </div>
     `;
+  }
+
+  private async _loadFavourites(): Promise<void> {
+    if (!this.hass) return;
+    try { this._favourites = await getFavourites(this.hass); } catch { /* older backend */ }
+  }
+
+  private async _toggleFavourite(key: string): Promise<void> {
+    if (!this.hass) return;
+    const before = this._favourites;
+    const next = before.includes(key) ? before.filter((k) => k !== key) : [...before, key];
+    this._favourites = next; // show it straight away
+    try {
+      this._favourites = await setFavourites(this.hass, next);
+    } catch (e) {
+      this._favourites = before;
+      this.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: `Couldn't save favourites: ${(e as { message?: string }).message ?? e}` }, bubbles: true, composed: true }));
+    }
+  }
+
+  /** The open chat's favourite key, if any. */
+  private _selectedFavKey(): string | null {
+    const conv = this.conversations.find((c) => ('pubkey_prefix' in c ? (c as Contact).pubkey_prefix : String((c as Channel).channel_idx)) === this.selectedId);
+    return conv ? favKey(conv) : null;
   }
 
   private _onSpam = (e: Event) => { this._spam = (e as CustomEvent<SpamSettings>).detail; };
@@ -2387,6 +2418,7 @@ export class ChatPage extends LitElement {
               <button role="menuitem" @click=${() => { this._convMenuOpen = false; this._roomPrompt = 'password'; this._roomChangePw = true; }}>${this._roomState(this._selectedRoom())?.remembered ? 'Change room password…' : 'Log in with a password…'}</button>
               ${this._roomState(this._selectedRoom())?.remembered ? html`<button role="menuitem" @click=${() => this._forgetRoomPassword()}>Forget saved room password</button>` : ''}` : ''}
             <button role="menuitem" @click=${() => this._convAction('search')}>Search this conversation</button>
+            ${this._selectedFavKey() ? html`<button role="menuitem" @click=${() => { this._convMenuOpen = false; void this._toggleFavourite(this._selectedFavKey()!); }}>${this._favourites.includes(this._selectedFavKey()!) ? '★ Remove from favourites' : '☆ Add to favourites'}</button>` : ''}
             <button role="menuitem" @click=${() => this._openSpam({ kind: 'settings' })}>Spam filter${this._spam.mode === 'off' ? ' (off)' : this._spam.mode === 'line' ? ' (on · show a line)' : ' (on · hidden)'}…</button>
             <button role="menuitem" class="danger" @click=${() => this._convAction('delete')}>${isChannel ? 'Clear chat history' : 'Delete chat'}</button>
           </div>` : ''}

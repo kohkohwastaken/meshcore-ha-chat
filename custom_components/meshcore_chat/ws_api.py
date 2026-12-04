@@ -449,6 +449,8 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_spam_filter_get)
     websocket_api.async_register_command(hass, ws_spam_filter_set)
     websocket_api.async_register_command(hass, ws_spam_filter_recent)
+    websocket_api.async_register_command(hass, ws_favourites_get)
+    websocket_api.async_register_command(hass, ws_favourites_set)
     websocket_api.async_register_command(hass, ws_set_location_source)
     websocket_api.async_register_command(hass, ws_add_contact)
     websocket_api.async_register_command(hass, ws_add_contact_manual)
@@ -4646,3 +4648,47 @@ async def ws_spam_filter_recent(hass, connection, msg):
                 break
     out.sort(key=lambda m: m["timestamp"] or "", reverse=True)
     connection.send_result(msg["id"], {"messages": out[:limit]})
+
+
+# ── Favourite chats (per Home Assistant user) ───────────────────────────────
+
+_FAV_KEY = re.compile(r"^(ch|c):[A-Za-z0-9_-]{1,64}$")
+MAX_FAVOURITES = 200
+
+
+async def _fav_store(hass) -> tuple[Store, dict]:
+    bucket = hass.data.setdefault(DOMAIN, {})
+    cached = bucket.get("_favourites")
+    if cached is None:
+        store = Store(hass, 1, "meshcore_chat.favourites")
+        data = await store.async_load()
+        cached = bucket["_favourites"] = (store, data if isinstance(data, dict) else {})
+    return cached
+
+
+@websocket_api.websocket_command({vol.Required("type"): "meshcore_chat/favourites_get"})
+@websocket_api.async_response
+async def ws_favourites_get(hass, connection, msg):
+    """This user's favourite chats, in their order."""
+    _store, data = await _fav_store(hass)
+    connection.send_result(msg["id"], {"favourites": list(data.get(connection.user.id, []))})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/favourites_set",
+    vol.Required("favourites"): [str],
+})
+@websocket_api.async_response
+async def ws_favourites_set(hass, connection, msg):
+    """Replace this user's favourites ("ch:<channel idx>" or "c:<key prefix>")."""
+    favs: list[str] = []
+    for key in msg["favourites"]:
+        if _FAV_KEY.match(key) and key not in favs:
+            favs.append(key)
+    if len(favs) > MAX_FAVOURITES:
+        connection.send_error(msg["id"], "invalid", f"At most {MAX_FAVOURITES} favourites.")
+        return
+    store, data = await _fav_store(hass)
+    data[connection.user.id] = favs
+    await store.async_save(data)
+    connection.send_result(msg["id"], {"favourites": favs})
