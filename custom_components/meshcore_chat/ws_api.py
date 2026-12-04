@@ -451,6 +451,7 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_spam_filter_recent)
     websocket_api.async_register_command(hass, ws_favourites_get)
     websocket_api.async_register_command(hass, ws_favourites_set)
+    websocket_api.async_register_command(hass, ws_repeater_link)
     websocket_api.async_register_command(hass, ws_set_location_source)
     websocket_api.async_register_command(hass, ws_add_contact)
     websocket_api.async_register_command(hass, ws_add_contact_manual)
@@ -1682,11 +1683,55 @@ async def ws_execute_remote(hass, connection, msg):
             login_result = await _parent_command(hass, connection, msg, coordinator, 'send_login_sync', contact, password)
             login_unconfirmed = login_result is None
 
-        # Send the command
-        cmd_result = await _parent_command(hass, connection, msg, coordinator, 'send_cmd', contact, command)
-        failure = _command_failure(cmd_result)
-        if failure:
-            raise HomeAssistantError(failure)
+        # Send the command in turn with everything else going to this node,
+        # and keep its turn until the reply arrives (the dialog shows replies
+        # from its own event subscription), so nothing else can take it.
+        link = _link(hass, target_prefix)
+        link.queued += 1
+        try:
+            await asyncio.wait_for(link.lock.acquire(), REPEATER_QUEUE_WAIT_S)
+        except TimeoutError as ex:
+            raise HomeAssistantError("Another command to this device is still waiting for its reply. Try again shortly.") from ex
+        finally:
+            link.queued -= 1
+        unsub = None
+        handed_off = False
+        try:
+            settle = link.settle_until - time.time()
+            if settle > 0:
+                await asyncio.sleep(settle)
+            got = asyncio.get_running_loop().create_future()
+            unsub = _subscribe_replies(coordinator, target_prefix, lambda _e: got.done() or got.set_result(True))
+            link.command, link.since = command, time.time()
+            cmd_result = await _parent_command(hass, connection, msg, coordinator, 'send_cmd', contact, command)
+            failure = _command_failure(cmd_result)
+            if failure:
+                raise HomeAssistantError(failure)
+
+            async def _hold_until_reply(unsub=unsub) -> None:
+                try:
+                    await asyncio.wait_for(got, REPEATER_REPLY_TIMEOUT_S)
+                except TimeoutError:
+                    link.unsettle()
+                finally:
+                    try:
+                        unsub()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    link.command = None
+                    link.lock.release()
+
+            hass.async_create_background_task(_hold_until_reply(), "meshcore_chat command reply")
+            handed_off = True
+        finally:
+            if not handed_off:
+                if unsub:
+                    try:
+                        unsub()
+                    except Exception:  # noqa: BLE001
+                        pass
+                link.command = None
+                link.lock.release()
 
         timestamp = datetime.now().isoformat()
 
@@ -4221,6 +4266,55 @@ from . import spam_filter as sf  # noqa: E402
 
 REPEATER_LOGIN_FRESH_S = 1800
 REPEATER_REPLY_TIMEOUT_S = 30
+# After a command gets no reply (or an unexpected one), wait this long before
+# the next command to that repeater, so a late reply can't be taken as the
+# answer to the next one. Nobody listens in between, so it's simply dropped.
+REPEATER_SETTLE_S = 15
+# How long a command waits for its turn behind others to the same repeater.
+REPEATER_QUEUE_WAIT_S = 180
+
+
+class _RepeaterLink:
+    """One repeater's command line: one command at a time, for everyone.
+    Replies carry nothing tying them to the command that caused them, so
+    the only safe way to match them is to never have two outstanding."""
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.command: str | None = None
+        self.since = 0.0
+        self.settle_until = 0.0
+        self.queued = 0
+
+    def snapshot(self) -> dict:
+        now = time.time()
+        if self.command:
+            state = "waiting"
+        elif self.settle_until > now:
+            state = "settling"
+        else:
+            state = "ready"
+        return {"state": state, "command": _redact(self.command) if self.command else None,
+                "since": int(self.since) if self.command else None,
+                "settle_s": max(0, int(self.settle_until - now + 0.999)) if state == "settling" else 0,
+                "queued": self.queued}
+
+    def unsettle(self) -> None:
+        """Something went wrong mid-conversation: let stragglers pass."""
+        self.settle_until = time.time() + REPEATER_SETTLE_S
+
+
+def _redact(command: str) -> str:
+    """Commands shown to other users never include secrets."""
+    low = command.lower()
+    if low.startswith(("password ", "set guest.password", "set prv.key")):
+        return command.split(" ", 2)[0] + (" " + command.split(" ", 2)[1] if low.startswith("set ") else "") + " …"
+    return command
+
+
+def _link(hass, prefix12: str) -> _RepeaterLink:
+    links = hass.data.setdefault(DOMAIN, {}).setdefault("_repeater_links", {})
+    return links.setdefault(prefix12.lower(), _RepeaterLink())
 _PREFIX12 = vol.All(str, vol.Match(r"^[0-9a-fA-F]{12}$"))
 
 
@@ -4312,7 +4406,33 @@ async def _repeater_login(hass, connection, msg, coordinator, rep, contact, entr
 
 
 async def _repeater_cli(hass, connection, msg, coordinator, contact, prefix12: str, command: str, expect_reply: bool = True) -> str | None:
-    """Send one CLI command and wait for its reply."""
+    """Send one CLI command and wait for its reply, in turn with every other
+    command to this repeater (see _RepeaterLink)."""
+    link = _link(hass, prefix12)
+    link.queued += 1
+    try:
+        await asyncio.wait_for(link.lock.acquire(), REPEATER_QUEUE_WAIT_S)
+    except TimeoutError as ex:
+        raise HomeAssistantError("busy") from ex
+    finally:
+        link.queued -= 1
+    try:
+        wait = link.settle_until - time.time()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        link.command, link.since = command, time.time()
+        try:
+            return await _repeater_cli_once(hass, connection, msg, coordinator, contact, prefix12, command, expect_reply)
+        except HomeAssistantError as ex:
+            if str(ex) == "no_reply":
+                link.unsettle()
+            raise
+    finally:
+        link.command = None
+        link.lock.release()
+
+
+async def _repeater_cli_once(hass, connection, msg, coordinator, contact, prefix12: str, command: str, expect_reply: bool) -> str | None:
     loop = asyncio.get_running_loop()
     fut = loop.create_future()
 
@@ -4410,15 +4530,33 @@ async def ws_repeater_get(hass, connection, msg):
             await store.async_save(data)
             connection.send_result(msg["id"], {"access": access, "allowance": _allowance(coordinator)})
             return
-        reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, rs.READ_COMMANDS[key])
-        try:
-            value = rs.parse_reply(key, reply or "", now=time.time())
-        except rs.ReplyError as ex:
-            connection.send_result(msg["id"], {"error": str(ex)[:160], "allowance": _allowance(coordinator)})
-            return
+        # A read changes nothing, so it's safe to try twice: after no reply,
+        # or after a reply that doesn't fit (probably someone else's late one).
+        link = _link(hass, prefix)
+        retried = False
+        while True:
+            try:
+                reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, rs.READ_COMMANDS[key])
+            except HomeAssistantError as ex:
+                if str(ex) == "no_reply" and not retried:
+                    retried = True
+                    continue
+                raise
+            try:
+                value = rs.parse_reply(key, reply or "", now=time.time())
+                break
+            except rs.ReplyError as ex:
+                if rs.is_error_reply(reply or ""):
+                    connection.send_result(msg["id"], {"error": str(ex)[:160], "allowance": _allowance(coordinator)})
+                    return
+                link.unsettle()
+                if retried:
+                    connection.send_result(msg["id"], {"error": str(ex)[:160], "mismatch": True, "allowance": _allowance(coordinator)})
+                    return
+                retried = True
         entry.setdefault("values", {})[key] = {"v": value, "at": int(time.time())}
         await store.async_save(data)
-        connection.send_result(msg["id"], {"value": value, "at": int(time.time()), "access": access,
+        connection.send_result(msg["id"], {"value": value, "at": int(time.time()), "access": access, "retried": retried,
                                            "allowance": _allowance(coordinator)})
     except _MeshPaused as ex:
         connection.send_result(msg["id"], {"paused": ex.seconds, "allowance": _allowance(coordinator)})
@@ -4466,7 +4604,16 @@ async def ws_repeater_set(hass, connection, msg):
             return
         reply = ""
         for cmd in commands:
-            reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, cmd) or ""
+            try:
+                reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, cmd) or ""
+            except HomeAssistantError as ex:
+                if str(ex) != "no_reply":
+                    raise
+                # No reply doesn't mean it didn't happen: the change may have
+                # been made and only the answer lost. Never send it again
+                # blindly; read the setting back to find out.
+                connection.send_result(msg["id"], {"no_reply": True, **await _verify_by_reading(hass, connection, msg, coordinator, contact, prefix, msg["key"], value)})
+                return
             # Region commands answer "OK", " home is now X" or "Err - ...".
             # Region and password commands don't answer a plain "OK".
             lenient = msg["key"] in ("region", "password")
@@ -4488,6 +4635,20 @@ async def ws_repeater_set(hass, connection, msg):
         connection.send_error(msg["id"], "failed", str(ex))
     except Exception as ex:  # noqa: BLE001
         _ws_send_error_safe(connection, msg["id"], ex, handler="ws_repeater_set")
+
+
+async def _verify_by_reading(hass, connection, msg, coordinator, contact, prefix, key, wanted) -> dict:
+    """After a change got no reply: {verified: "applied" | "not_applied" | "unknown", now?}."""
+    if key not in rs.CHECKABLE:
+        return {"verified": "unknown"}
+    try:
+        reply = await _repeater_cli(hass, connection, msg, coordinator, contact, prefix, rs.READ_COMMANDS[key])
+        now_value = rs.parse_reply(key, reply or "", now=time.time())
+    except (HomeAssistantError, rs.ReplyError):
+        _link(hass, prefix).unsettle()
+        return {"verified": "unknown"}
+    ok = rs.matches(key, wanted, now_value)
+    return {"verified": "unknown" if ok is None else "applied" if ok else "not_applied", "now": now_value}
 
 
 @websocket_api.websocket_command({
@@ -4692,3 +4853,16 @@ async def ws_favourites_set(hass, connection, msg):
     data[connection.user.id] = favs
     await store.async_save(data)
     connection.send_result(msg["id"], {"favourites": favs})
+
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_link",
+    vol.Required("target_prefix"): _PREFIX12,
+})
+@websocket_api.async_response
+async def ws_repeater_link(hass, connection, msg):
+    """Is this repeater free, waiting for a reply, or settling after a missed one?"""
+    links = hass.data.get(DOMAIN, {}).get("_repeater_links", {})
+    link = links.get(msg["target_prefix"].lower())
+    connection.send_result(msg["id"], link.snapshot() if link else {"state": "ready", "command": None, "since": None, "settle_s": 0, "queued": 0})

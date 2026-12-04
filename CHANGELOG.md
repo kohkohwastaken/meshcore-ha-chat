@@ -2,6 +2,16 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.13
+
+**Repeater commands can no longer get each other's replies.** A repeater's reply doesn't say which command it answers, so before this, a slow reply, two tabs or two people at once, or the Command… box during a read could put one setting's value against another (e.g. latitude shown as longitude), or start a knock-on where every later value is off by one.
+- **One command at a time per repeater, for everyone** using this Home Assistant: reads, changes, actions and the Command… box all take turns. A command with nothing ahead of it goes straight out; different repeaters never wait for each other.
+- **After a missed reply, the repeater is left quiet for 15 s** before the next command, and anything that turns up late is dropped instead of being taken as the next answer.
+- **The repeater page shows the state**: "Waiting for Winterfield to answer `get tx` (9 s) · 1 more waiting their turn", or "settling" after a missed reply.
+- **Reads retry once** (after no reply, or after a reply that doesn't fit). If it still doesn't fit, the read stops and the card says **"⚠ last read may be mixed up · read again"**.
+- **Changes are never re-sent blindly.** If a change gets no reply, it's read back: *applied* carries on, *not applied* stops, and *can't tell* stops everything after it, **including the reboot after a radio change**, and asks you to read the card again first.
+- **Stricter checks on number-only replies**: TX power, advert intervals and flood max must be whole numbers in their allowed ranges, and latitude and longitude must be in range, so a stray number is far less likely to pass as the wrong setting.
+
 ## 0.4.15-beta.12
 
 - **Favourite chats.** Star any channel, room or DM and it moves into a **★ Favourites** section at the top of the chat list, in the order you starred them. Star from the ☆ that appears when you hover a chat, or from a chat's ⋯ menu → *Add to favourites* (the way on phones). Favourites are saved on the server for each Home Assistant user, so they follow you between devices, and other people keep their own. A favourite DM stays listed even with no messages yet. Search and the Unread filter still apply.

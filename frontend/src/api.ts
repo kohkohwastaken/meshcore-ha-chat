@@ -1135,6 +1135,10 @@ export interface RepeaterSettingsState {
 export interface RepeaterReply {
   value?: any; at?: number; paused?: number; no_reply?: boolean; access?: string; error?: string;
   ok?: boolean; reply?: string; allowance?: MeshAllowance | null;
+  /** The reply didn't fit the setting even after a retry (probably someone else's late reply). */
+  mismatch?: boolean; retried?: boolean;
+  /** After a change got no reply, what reading it back showed. */
+  verified?: 'applied' | 'not_applied' | 'unknown'; now?: any;
   users?: Array<{ key: string; role: string }>;
 }
 
@@ -1186,4 +1190,10 @@ export async function getFavourites(hass: HomeAssistant): Promise<string[]> {
 }
 export async function setFavourites(hass: HomeAssistant, favourites: string[]): Promise<string[]> {
   return (await hass.callWS<{ favourites: string[] }>({ type: 'meshcore_chat/favourites_set', favourites })).favourites;
+}
+
+/** A repeater's command line: free, waiting for a reply, or settling after a missed one. */
+export interface RepeaterLink { state: 'ready' | 'waiting' | 'settling'; command: string | null; since: number | null; settle_s: number; queued: number }
+export function getRepeaterLink(hass: HomeAssistant, targetPrefix: string): Promise<RepeaterLink> {
+  return hass.callWS({ type: 'meshcore_chat/repeater_link', target_prefix: targetPrefix });
 }

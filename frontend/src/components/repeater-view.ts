@@ -11,7 +11,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant, ManagedDevice, PanelConfig, Contact, DeviceConfig } from '../types';
 import type { EntityInfo } from '../utils/classify-entity';
 import {
-  repeaterGet, repeaterSet, repeaterAction, repeaterUsers, getDeviceConfig,
+  repeaterGet, repeaterSet, getRepeaterLink, type RepeaterLink, repeaterAction, repeaterUsers, getDeviceConfig,
   type RepeaterCache, type RepeaterKey, type RepeaterGroup, type MeshAllowance, type RepeaterReply,
 } from '../api';
 import {
@@ -50,6 +50,38 @@ export class RepeaterView extends LitElement {
 
   @state() private _busy = false;
   @state() private _prog: TemplateResult | string = '';
+  /** The repeater's command line, polled while this view is open (no mesh traffic). */
+  @state() private _link: RepeaterLink | null = null;
+  /** Cards whose last read got a reply that didn't fit: values may be mixed up. */
+  @state() private _suspect = new Set<RepeaterGroup>();
+  private _linkTimer?: number;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    const poll = async () => {
+      if (this.hass && this._admin) {
+        try { this._link = await getRepeaterLink(this.hass, this.device.pubkey_prefix.slice(0, 12)); } catch { this._link = null; }
+      }
+      this._linkTimer = window.setTimeout(poll, this._link && this._link.state !== 'ready' ? 1000 : 3000);
+    };
+    void poll();
+  }
+
+  disconnectedCallback(): void {
+    window.clearTimeout(this._linkTimer);
+    super.disconnectedCallback();
+  }
+
+  /** Shown under the actions when nothing of ours is running. */
+  private _linkLine() {
+    const l = this._link;
+    if (!l || l.state === 'ready') return nothing;
+    if (l.state === 'settling') {
+      return html`<span class="badge warn">settling</span> A reply went missing, so ${this.device.name} is left quiet for ${l.settle_s} s in case it turns up late. Nothing is sent until then.${l.queued ? ` ${l.queued} waiting.` : ''}`;
+    }
+    const s = l.since ? Math.max(0, Math.round(Date.now() / 1000 - l.since)) : 0;
+    return html`<span class="spin"></span> Waiting for ${this.device.name} to answer <code>${l.command}</code> (${s} s)${l.queued ? ` · ${l.queued} more waiting their turn` : ''}. Commands go one at a time so replies can't get mixed up.`;
+  }
   @state() private _editor: Editor | null = null;
   @state() private _dialog: 'allowance' | 'users' | null = null;
   @state() private _companion: DeviceConfig | null = null;
@@ -79,6 +111,8 @@ export class RepeaterView extends LitElement {
     button.p.red { background: var(--error-color, #f44336); }
     a, .link { color: var(--primary-color); cursor: pointer; background: none; border: 0; font: inherit; padding: 0; }
     .allow { color: var(--secondary-text-color); font-size: 12.5px; cursor: pointer; background: none; border: 0; font-family: inherit; }
+    .stamp.warnc { color: var(--warning-color, #ff9800); }
+    .prog code { font-size: 12px; }
     .prog { margin-top: 8px; min-height: 18px; font-size: 12.5px; color: var(--secondary-text-color); }
     .card { background: var(--card-background-color, var(--ha-card-background)); border: 1px solid var(--divider-color); border-radius: 12px; padding: 16px 18px; margin-top: 16px; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -193,7 +227,12 @@ export class RepeaterView extends LitElement {
           this._prog = html`<span class="badge warn">guest login</span> Reading settings needs the admin password.`;
           return false;
         }
-        if (r.no_reply) { this._prog = html`<span class="badge err">no reply</span> ${this.device.name} didn't answer, so the rest was stopped to save airtime. Settings already read are kept.`; return false; }
+        if (r.no_reply) { this._prog = html`<span class="badge err">no reply</span> ${this.device.name} didn't answer (tried twice), so the rest was stopped to save airtime. Settings already read are kept.`; return false; }
+        if (r.mismatch) {
+          this._suspect = new Set([...this._suspect, group]);
+          this._prog = html`<span class="badge err">mixed up?</span> ${this.device.name} sent a reply that doesn't fit ${key.replace(/_/g, ' ')} ("${r.error}"), even after asking again. The read was stopped; read the card again in a minute.`;
+          return false;
+        }
         if (r.error && r.value === undefined) {
           if (r.error === 'cancelled') return false;
           // An error reply for one setting (e.g. not supported on this board) isn't fatal.
@@ -202,6 +241,7 @@ export class RepeaterView extends LitElement {
         this.cache = { ...this.cache, access: 'admin' };
         this._local(key, r.value);
       }
+      if (this._suspect.has(group)) { const s = new Set(this._suspect); s.delete(group); this._suspect = s; }
       this._prog = '';
       return true;
     } finally {
@@ -248,6 +288,10 @@ export class RepeaterView extends LitElement {
     if (!this._admin) return nothing;
     const at = this._groupAt(g);
     const n = GROUP_KEYS[g].length;
+    if (this._suspect.has(g)) {
+      return html`<span class="stamp warnc">⚠ last read may be mixed up ·
+        <button class="link" ?disabled=${this._busy} @click=${() => this._read(g)}>read again</button></span>`;
+    }
     return html`<span class="stamp">${at ? `as of ${ago(Date.now() / 1000 - at)}` : 'not read yet'} ·
       <button class="link" ?disabled=${this._busy} @click=${() => this._read(g)}>${at ? 'read again' : 'read'}</button>
       (${n} messages)<span class="i" title="Reading this sends ${n} short messages to ${this.device.name}, one per setting. They use the same allowance as your direct messages, so reading several cards in a row can make your next direct message wait a minute.">i</span></span>`;
@@ -329,7 +373,7 @@ export class RepeaterView extends LitElement {
         <button class="allow" @click=${() => { this._dialog = 'allowance'; }}>Message allowance <span class="i">i</span>
           ${this.allowance?.available != null ? html` <b>${this.allowance.available} left</b>` : nothing}</button>
       </div>
-      <div class="prog" aria-live="polite">${this._prog}</div>
+      <div class="prog" aria-live="polite">${this._prog || this._linkLine()}</div>
 
       ${this._renderGeneral()}
       <div class="two">${this._renderLocation()}${this._renderRadio()}</div>
@@ -512,10 +556,16 @@ export class RepeaterView extends LitElement {
       ed.log = [...ed.log, [label, 'run']];
       this.requestUpdate();
       const r = await this._send(label, run);
-      const ok = !r.no_reply && !r.error && r.ok !== false && r.access !== 'guest';
-      ed.log = ed.log.map((l, i) => (i === ed.log.length - 1 ? [l[0], ok ? 'ok' : 'fail'] : l)) as typeof ed.log;
+      // No reply, but reading it back shows the change was made: carry on.
+      const confirmed = r.no_reply && r.verified === 'applied';
+      const ok = (!r.no_reply || confirmed) && !r.error && r.ok !== false && r.access !== 'guest';
+      ed.log = ed.log.map((l, i) => (i === ed.log.length - 1 ? [confirmed ? `${l[0]} (no reply, but it reads back as changed)` : l[0], ok ? 'ok' : 'fail'] : l)) as typeof ed.log;
       if (!ok) {
-        ed.note = r.no_reply ? `${this.device.name} didn't answer. Anything above with ✓ was changed.` : r.access === 'guest' ? 'Needs the admin password.' : `The repeater said: ${r.reply || r.error}`;
+        ed.note = !r.no_reply
+          ? (r.access === 'guest' ? 'Needs the admin password.' : `The repeater said: ${r.reply || r.error}`)
+          : r.verified === 'not_applied'
+            ? `${this.device.name} didn't answer, and reading it back shows it wasn't changed${r.now !== undefined ? ` (still ${typeof r.now === 'object' ? JSON.stringify(r.now) : r.now})` : ''}. Nothing after it was sent. Anything above with ✓ was changed.`
+            : `${this.device.name} didn't answer, and it couldn't be read back either, so it's not known whether "${label}" was made. Nothing after it was sent (no reboot). Read the card again before changing anything else.`;
         ed.step = 'done';
         this.requestUpdate();
         return false;

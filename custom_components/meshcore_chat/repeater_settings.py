@@ -101,15 +101,28 @@ def parse_reply(key: str, reply: str, now: float | None = None) -> Any:
         except ValueError as ex:
             raise ReplyError(text) from ex
     if key in ("tx", "advert_interval", "flood_advert_interval", "flood_max"):
-        try:
-            return int(float(text))
-        except ValueError as ex:
-            raise ReplyError(text) from ex
+        # Whole numbers only, and only values the setting can have: a plain
+        # number is the easiest reply to mistake for another setting's.
+        if not re.fullmatch(r"-?\d+", text):
+            raise ReplyError(text)
+        v = int(text)
+        ok = {
+            "tx": TX_MIN - 10 <= v <= TX_MAX + 10,  # boards differ; the firmware doesn't range-check
+            "advert_interval": v == 0 or 60 <= v <= 240,
+            "flood_advert_interval": v == 0 or 3 <= v <= 168,
+            "flood_max": 0 <= v <= 64,
+        }[key]
+        if not ok:
+            raise ReplyError(text)
+        return v
     if key in ("lat", "lon"):
         try:
-            return float(text)
+            v = float(text)
         except ValueError as ex:
             raise ReplyError(text) from ex
+        if not re.fullmatch(r"-?\d+(\.\d+)?", text) or not (-90 <= v <= 90 if key == "lat" else -180 <= v <= 180):
+            raise ReplyError(text)
+        return v
     if key == "repeat":
         if text.lower() not in ("on", "off"):
             raise ReplyError(text)
@@ -286,3 +299,29 @@ def decode_error_flags(value: Any) -> list[str]:
     if flags & 4:
         names.append("Receive start timeout")
     return names
+
+
+# Settings a change can be confirmed for by reading them back.
+CHECKABLE = ("radio", "tx", "repeat", "advert_interval", "flood_advert_interval", "flood_max", "lat", "lon", "gps", "gps_advert")
+
+
+def matches(key: str, wanted: Any, read: Any) -> bool | None:
+    """Whether a value read back is the one we tried to set.
+    None when this setting can't be checked by reading it back."""
+    try:
+        if key == "radio":
+            return (abs(float(read["freq"]) - float(wanted["freq"])) < 0.001 and abs(float(read["bw"]) - float(wanted["bw"])) < 0.01
+                    and int(read["sf"]) == int(wanted["sf"]) and int(read["cr"]) == int(wanted["cr"]))
+        if key in ("tx", "advert_interval", "flood_advert_interval", "flood_max"):
+            return int(read) == int(_num(wanted))
+        if key in ("lat", "lon"):
+            return abs(float(read) - float(_num(wanted))) < 0.00001
+        if key == "repeat":
+            return bool(read) == bool(wanted)
+        if key == "gps":
+            return bool(read.get("on")) == bool(wanted)
+        if key == "gps_advert":
+            return read == wanted
+    except (KeyError, TypeError, ValueError):
+        return False
+    return None
