@@ -2,6 +2,20 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15
+
+Full release of the 0.4.15 betas (beta.1 to beta.14). Highlights:
+
+- **Spam filter** (off by default; Settings → Spam filter, ⋯ in a chat, or tap a message → Mark as spam): rules of words or phrases, regex, sender name or key in nested And/Or groups, each applying to the chats you pick, with a preview before saving. Blocked messages fold into a line or are hidden, never deleted, and Not spam undoes it. Mark as spam asks new or existing rule first. Rules can be exported and imported as JSON. One shared rule set for everyone.
+- **Favourite chats**: star channels, rooms or DMs to pin them in a ★ Favourites section, saved per Home Assistant user across devices.
+- **Repeater commands go one at a time**, for every tab and user, so replies can't be taken by the wrong command. Late replies are dropped while the repeater settles, reads retry once, and a change with no reply is read back instead of being sent again: if it can't be confirmed, nothing after it runs, including a reboot.
+- **Command log** on each repeater's page: commands paired with replies, who sent them and from where, plus retries and dropped late replies.
+- **Companion Edit → Review → Confirm** for radio and location.
+- **Fixes**: Home Assistant's keyboard shortcuts no longer fire while typing in our windows; the Nodes map list follows Sort; ⋯ menus stay on screen; odd characters in filters are stored and matched exactly.
+- Docs: README and INSTRUCTIONS cover all of the above.
+
+See the beta entries below for full details.
+
 ## 0.4.15-beta.14
 
 - **Command log on each repeater's page** (at the bottom, folded; admins only). Every command sent to the repeater, paired with its reply: who sent it and from where (Edit radio, Read location, Find neighbours, the Command box…), plus what the queue did: *no reply*, *waited 15 s for its turn*, *read back: applied ✓*, *doesn't fit · read stopped*, and late replies that were dropped while settling. **Only problems** filter and **Copy log**. Keeps the last 200 lines per repeater, shared by everyone using this Home Assistant. Passwords and keys are never logged (they show as "…"). Replies still appear in the repeater's DM as before.
