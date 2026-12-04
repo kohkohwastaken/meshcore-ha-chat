@@ -14,7 +14,7 @@ The panel has five tabs along the top (on a phone, along the bottom):
 - **Nodes**: every node your radio knows, on a map or in a list.
 - **Companion**: your companion radio's profile and radio settings.
 - **Repeaters**: the repeaters and clients you manage.
-- **Settings**: display preferences, saved in this browser.
+- **Settings**: display preferences (saved in this browser) and the spam filter (shared by everyone).
 
 The header shows which radio you're on (with a switcher if you have more than one), its battery, and whether it's connected. If it says **Offline**, your radio isn't talking to Home Assistant; fix that in the core MeshCore integration first.
 
@@ -26,14 +26,16 @@ Any Home Assistant user can read messages, browse nodes, open dialogs and search
 
 | Where | Action |
 |---|---|
-| Companion | Change radio settings · rename · location · Key Management · Command |
-| Repeaters | Command · Reboot · remove neighbours |
+| Companion | Change radio settings · rename · location · Key Management (including export) · Command |
+| Repeaters | Read or edit settings and regions · rename · passwords · Key management · Clear stats · Command · Reboot · Command log · remove neighbours |
 | Contacts | Add · Add manually · Remove |
 | Chat → ⚙ Manage channels | Add · edit · remove channels |
 | Nodes | Clear stale nodes |
 | Node details | Trace (sends packets on the mesh) |
 
 This is enforced by Home Assistant itself, not just hidden in the panel.
+
+Everyone can keep their own **favourites** and edit the shared **spam filter**. The spam filter is deliberately open to all users, since much of Home Assistant already needs an administrator for everyday things.
 
 ---
 
@@ -75,6 +77,47 @@ A room server is a small bulletin board on the mesh: it keeps the last 32 posts 
 Click any message for its details: hops, SNR, RSSI, the exact time, **Show route on map**, and its **hash** (also shown next to the hop count). The hash identifies the message across apps; that's what reactions point at. A hash marked `≈` is estimated because we don't know exactly when it was sent.
 
 To delete a message, click it and pick **Delete**. To delete a whole conversation, use the ⋯ menu in its header. Both ask first. Deleting only removes it from Home Assistant, not from anyone's radio.
+
+### Favourites
+
+Star the chats you use most and they move into a **★ Favourites** section at the top of the list, in the order you starred them:
+
+- Hover a chat in the list and click its **☆**, or open the chat and use **⋯ → Add to favourites** (the way on a phone).
+- Click the **★**, or **⋯ → Remove from favourites**, to put it back in its usual section.
+
+Favourites are saved on the server for your Home Assistant user, so they follow you between phone and desktop, and other people keep their own. A favourite DM stays listed even before it has any messages.
+
+### Spam filter
+
+The spam filter hides messages you don't want to see. It's **off** until you turn it on, and it never deletes anything.
+
+**Modes** (Settings → Spam filter, or ⋯ → Spam filter in any chat):
+- **Off**: everything shows. Rules are kept.
+- **On · show a line**: runs of blocked messages fold into a line like *3 blocked messages · Show*. Open it to see them faded, with the rule that caught each one.
+- **On · hidden**: no trace in the chat. Blocked messages are still listed under **Blocked recently** in the spam filter window.
+
+**Blocking a message you're looking at:** tap it → **Mark as spam**.
+1. **Where**: a new rule, or one you already have.
+2. **Name** (new rule) or **Pick rule** (existing, with a search). A new rule left unnamed becomes *Rule 1*, *Rule 2* and so on. Rule names are unique.
+3. **What**: this exact text, a phrase from it (tap the words), the sender by name, or the sender by key. Keys are only known in DMs and rooms; on channels anyone can use any name.
+4. A new rule asks which chats it applies to, then is created. An existing rule opens in the editor with the new filter highlighted, so you can move it before saving.
+
+**Rules** are built like Dynamics 365's filters: boxes of filters, each box set to **Or** (any of these) or **And** (all of these), and boxes can hold more boxes, up to 4 levels deep. Each filter is a word or phrase (*contains* or *has whole word*), a regex, a sender name or a sender key, and each can be negated (*doesn't contain*, *is not*…). For example:
+
+> **Or**: "cheap-nodes.example" · **And** ( **Or** ("giveaway", "free btc") · **Or** (name is X, name is Y) )
+>
+> blocks anything mentioning cheap-nodes.example, plus giveaway or free-btc messages from X or Y.
+
+- Move filters by dragging the **⠿** handle, or with **⋯ → Move to** (better on a phone). Tick several and use **Group as And / Or** to put them in their own box, or **⋯ → Ungroup** to undo that.
+- Every filter and box shows how many of your recent messages it catches, and the preview says what your change would hide (or show again) before you save.
+- **Applies to**: all chats, or per type (channels, rooms, DMs) with *All* or the chats you pick.
+- Phrases are matched exactly as typed, case aside: `.*` only matches the text ".*". Regexes are for people who know them; ones that could freeze the chat, like `(a+)+`, are refused.
+
+**Not spam**: tap a blocked message and choose **Not spam** to show just that message, remove the filter that caught it, edit the rule, or turn the rule off.
+
+**Sharing rules**: in **Manage rules**, a rule's **⋯ → Export (share)** gives JSON to copy or download, and **Import…** adds one from pasted JSON or a file, opening it in the editor first. In the editor, a box's ⋯ can export or import just that part. Chats picked in *Applies to* aren't exported, since they only exist on your Home Assistant.
+
+The spam filter is **shared** by everyone using this Home Assistant: a rule one person adds applies for everyone. If two people save at the same moment, the second is told and shown the latest version instead of overwriting it. Unread counts and the chat list's previews still include blocked messages.
 
 ### Searching
 
@@ -153,8 +196,9 @@ The result shows each hop's SNR and the total round trip, and can be shown on th
 
 ## Companion
 
-- **Radio settings**: TX power, frequency, bandwidth, spreading factor, coding rate and path hash mode, under **Advanced**. Click **Apply**, then reboot (see the warning below).
-- **⚙ menu**: Rename, Key Management, Reboot and hidden sensors.
+- **Radio** and **Location** cards show the current settings. **Edit** opens a window: change what you need, **Review** what's changing (with a warning if your companion would stop matching other radios), then **Confirm**. Radio changes need a reboot (see the warning below).
+- **Firmware**: the version, and a note when an official release is newer. The ⓘ explains how that's checked; custom builds may be flagged even when they're current.
+- **⚙ menu**: Rename, Key Management, Reboot and hidden sensors. Key Management can import a key, or **export** your private key (admin only, after typing EXPORT); anyone with it can pose as your radio.
 - **Share my contact** and **Command…** for anything without its own button.
 
 With **Self Diagnostics** turned on in the core MeshCore integration's options, the page also shows battery, signal and message-count tiles for your radio.
@@ -163,13 +207,25 @@ With **Self Diagnostics** turned on in the core MeshCore integration's options, 
 
 ## Repeaters
 
-Each repeater or client you manage has a card with its status and when it was last heard. Click it to open:
+The bar at the top says how many repeaters you manage and whether any need attention. **Show list** opens a sortable table; click a row to switch repeater.
 
-- **⟳ Refresh status**: logs in and asks for fresh stats. **Last status** shows when they last arrived.
-- Sensor tiles (click one for its history), the neighbour table, and buttons for Flood Advert, Sync Clock, Req Telemetry and Req Status.
-- **⚙**: Command, Reboot, Start OTA and hidden sensors. Commands log in with the password set in the core MeshCore integration.
+For the selected repeater:
 
-To add or remove managed devices, or set their passwords, click **Manage devices**; it opens the core MeshCore integration's options.
+- **The header** shows hops, how often its status is polled (set in the core MeshCore integration's *Telemetry Refresh Rate*), when it last answered, its battery and whether it's online. It's marked offline after 2½ polls with no answer.
+- **Refresh status** asks for fresh stats now. **Flood advert** makes it advert across the mesh. **Command…** sends any command.
+- **Graphs and health**: noise, signal, radio activity, messages, uptime, queue, faults in plain words, clock drift (**Sync** if it's slow; a repeater's clock can only move forward) and firmware.
+- **General, Location and Radio transmission settings** aren't polled; read each card when you want it (each says how many messages that takes). **Edit** always reads the current values first, so you never edit stale ones, then shows **Now → New** to review. Radio changes are checked against your companion, and the repeater is only rebooted once every change is confirmed.
+- **Regions** (General → Edit): the region tree, whether floods are repeated in each, the home region and the default scope. Changes are saved on the repeater so they survive a reboot.
+- **⚙ menu**: Rename, Change admin password (then update it in the core MeshCore integration too), Set guest password, Key management (import a key, followed by a reboot; exporting needs a USB cable) and Clear stats.
+- **Message allowance ⓘ**: settings reads and changes are direct messages to the repeater, and Home Assistant limits how many you send per hour. The panel waits rather than fails when it runs out.
+
+**Commands go one at a time.** A repeater's reply doesn't say which command it answers, so the panel never has two outstanding at once to the same repeater, from any tab or user. The line under the buttons shows when it's *waiting for a reply* (and how many more are queued), or *settling* after a missed reply. While settling it sends nothing for 15 s, so a late reply is dropped rather than mistaken for the next answer. Reads retry once. A change that gets no reply is never sent again blindly; the setting is read back to see whether it was made. If that can't be confirmed, everything after it (including a reboot) is stopped, and you're asked to read the card again first. A card whose last read went wrong shows **⚠ last read may be mixed up**.
+
+**Command log** (bottom of the page, admins only): every command paired with its reply, who sent it and from where, plus retries, settling and dropped late replies. **Only problems** narrows it down; **Copy log** is handy for bug reports. It keeps the last 200 per repeater. Passwords and keys show as "…". Replies still appear in the repeater's DM as well.
+
+**Neighbours** lists other repeaters it hears directly. **Find neighbours** is only offered when *Enable Neighbor Entities* is on for that repeater in the core MeshCore integration.
+
+To add or remove managed devices, or set their passwords, use the core MeshCore integration's options (Configure → Manage Monitored Devices).
 
 ---
 

@@ -23,8 +23,8 @@ The panel has five tabs. On a phone they move to a bar along the bottom.
 - **Delete** a single message or a whole conversation, with a confirmation first.
 - **Rooms** (room servers): opening one logs you in and catches you up on posts you missed, showing who wrote each post. Nothing is sent in the background: use ⟳ Check for new posts when you want an update. The panel warns you if you're read-only or if the room has stopped sending to you.
 - **Search** within a conversation, unread counts, and delivery status (Sent, Repeated, Waiting) with Resend.
-- **Favourites**: star channels, rooms or DMs to pin them in a ★ Favourites section at the top of the chat list (saved per Home Assistant user, across devices).
-- **Spam filter** (Settings → Spam filter, ⋯ → Spam filter in a chat, or tap a message → Mark as spam): rules built from words or phrases (contains or whole word), regex, sender name or sender key, in nested And/Or groups like D365's filters, each applying to the chats you pick. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're never deleted, and Not spam undoes it. One shared rule set for everyone using this Home Assistant. Off by default.
+- **Favourites**: star channels, rooms or DMs (the ☆ on hover, or ⋯ → Add to favourites) to pin them in a ★ Favourites section at the top of the chat list. Saved per Home Assistant user, so they follow you between devices.
+- **Spam filter** (Settings → Spam filter, ⋯ → Spam filter in a chat, or tap a message → Mark as spam): rules built from words or phrases (contains or whole word), regex, sender name or sender key, in nested And/Or groups, each applying to the chats you pick. A preview shows what a rule would hide before you save it. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're never deleted, and **Not spam** undoes it. Share rules with other people by exporting and importing them as JSON. One shared rule set for everyone using this Home Assistant. Off by default.
 
 ### 👥 Contacts
 
@@ -43,15 +43,26 @@ Opened from the **Contacts** button next to Direct messages.
 
 ### 📻 Companion
 
-Your companion radio's profile, battery and signal, location, and radio settings (TX power, frequency, bandwidth, spreading factor, coding rate, path hash mode). Rename, key management and commands are in the ⚙ menu.
+Your companion radio's profile, battery and signal, firmware (with a note when an official update is out), location and radio settings (TX power, frequency, bandwidth, spreading factor, coding rate, path hash mode).
+
+- **Edit → Review → Confirm** for radio and location changes: you see what changes before anything is sent, with a warning if it would cut you off from other radios.
+- **⚙ menu**: Rename, Key Management (import, or **export** your private key, admin only), Reboot, Command and hidden sensors.
 
 ### 📡 Repeaters
 
-One card per repeater or client you manage, showing its status and when it was last heard. Open a card for its sensor tiles, neighbour table and quick actions. **Refresh status** logs in and asks for fresh stats, and the card shows when the last status arrived. Click any tile for its full history.
+The repeaters you manage, with a summary bar ("3 repeaters · all OK" or what needs attention) and a sortable list to switch between them. For the selected repeater:
+
+- **Status and graphs**: battery, noise and signal, radio activity, messages sent and received, faults decoded into plain words, uptime, clock drift and firmware.
+- **General, Location and Radio transmission settings** cards, read from the repeater on request (each read says how many messages it uses). **Edit** reads the current values fresh, then shows **Now → New** for you to review before saving. Radio changes check against your companion's settings and reboot the repeater only once everything is confirmed.
+- **Regions**: view and edit the region tree, flood permissions and default scope.
+- **⚙ menu**: Rename, Change admin password, Set guest password, Key management (import or export the private key) and Clear stats.
+- **One command at a time**: a repeater's replies don't say which command they answer, so commands to the same repeater (from any tab or user) take turns, late replies are dropped, reads retry once, and a change that gets no reply is checked by reading it back instead of being sent again. The page shows when it's waiting for a reply.
+- **Command log**: every command paired with its reply, who sent it and from where, and anything that went wrong. Admins only; the last 200 per repeater.
+- **Neighbours**, **Flood advert**, **Refresh status**, **Command…**, and your **message allowance** (how many direct messages you can send before Home Assistant makes the next one wait).
 
 ### ⚙️ Settings
 
-Saved per browser: message display, reaction preferences, date and time format, and which nodes to show by default.
+Message display, reaction preferences, date and time format, and which nodes to show by default, saved per browser. The **Spam filter** section here is shared by everyone using this Home Assistant: its mode, how many rules are on, **+ New rule** and **Manage rules…**.
 
 ## Screenshots
 
@@ -62,7 +73,7 @@ Saved per browser: message display, reaction preferences, date and time format, 
 </tr>
 <tr>
 <td><b>Nodes</b>: every node on the map, filtered by type, with the selected node's details beside it.</td>
-<td><b>Repeaters</b>: live status, message activity and Refresh status for a managed repeater.</td>
+<td><b>Repeaters</b>: live status, graphs, settings cards with Edit, and Refresh status for a managed repeater.</td>
 </tr>
 <tr>
 <td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png" alt="Companion"></a></td>
@@ -70,7 +81,7 @@ Saved per browser: message display, reaction preferences, date and time format, 
 </tr>
 <tr>
 <td><b>Companion</b>: your companion's battery, location, quick actions and radio settings.</td>
-<td><b>Settings</b>: message, reaction, date and node preferences, saved per browser.</td>
+<td><b>Settings</b>: message, reaction, date and node preferences, saved per browser (the spam filter here is shared).</td>
 </tr>
 <tr>
 <td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-filter.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-filter.png" alt="Spam filter"></a></td>
@@ -116,13 +127,15 @@ Copy `custom_components/meshcore_chat/` into your Home Assistant `config/custom_
 
 For walkthroughs of common tasks and things worth knowing (radio reboots, renaming entities), see [INSTRUCTIONS.md](./INSTRUCTIONS.md).
 
-> **Permissions.** Any Home Assistant user can read messages and use the panel. Changing radio settings, keys or channels, issuing commands, adding or removing contacts, clearing nodes and running traces need an **administrator**.
+> **Permissions.** Any Home Assistant user can read messages, use the panel, keep favourites and edit the spam filter. Changing radio or repeater settings, keys or channels, issuing commands, reading a repeater's command log, adding or removing contacts, clearing nodes and running traces need an **administrator**.
 
 ## Known limitations
 
 - **Message history isn't a permanent log.** By default it keeps 90 days and up to 500 messages per conversation. Change this in Settings → Devices & Services → MeshCore Chat → Configure.
 - **Reactions and replies aren't part of MeshCore itself.** They're text conventions between apps, so an app that doesn't know them shows them as ordinary messages.
 - **Discover traces don't always come back** on long routes. If one fails, pick the repeaters yourself or enter the path.
+- **The spam filter hides messages in the chat only.** Unread counts and the chat list's last-message preview still include blocked messages.
+- **Repeater settings travel over the mesh.** Every read or change is a direct message to the repeater, so it uses your message allowance and can be slow or go unanswered on busy or long routes.
 
 ## Security
 
@@ -137,7 +150,7 @@ To uninstall:
    ```bash
    rm /config/.storage/meshcore_chat.*
    ```
-   The archive is per-entry; deleting the config entry does not remove these files automatically (HA's standard behaviour). Skip this step if you intend to re-add the integration later — the archive will be re-attached.
+   This also removes the spam filter rules, favourites, repeater settings cache and command logs. The archive is per-entry; deleting the config entry does not remove these files automatically (HA's standard behaviour). Skip this step if you intend to re-add the integration later — the archive will be re-attached.
 3. If you also want to uninstall the underlying meshcore integration: Settings → Devices & Services → MeshCore → Delete, then remove `custom_components/meshcore` (HACS or manual).
 
 ## Development
