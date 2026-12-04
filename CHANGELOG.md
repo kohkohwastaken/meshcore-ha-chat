@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.10
+
+- **Export** no longer prints the whole rule out in words; it just says how big it is ("21 filters"). **Import**, and the rule editor for long rules, show the same count with "show what it blocks" to unfold the full text.
+
 ## 0.4.15-beta.9
 
 - **Share spam filters.** In *Manage rules*, a rule's ⋯ → **Export (share)…** gives JSON to **Copy** or **Download**. **Import…** takes pasted JSON or a .json file, shows what it reads as and what it would hide, and adds it as a new rule. In the rule editor, a group's ⋯ has **Export this group…** and **Import into this group…**, for sharing just part of a rule. Chats picked in "Applies to" aren't exported, as they only exist on your Home Assistant; whole types like "All channels" are. Imports are only read as filters and are checked like typed ones (nothing in them runs).

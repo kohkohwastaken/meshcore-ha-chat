@@ -697,7 +697,8 @@ export class MeshCoreSpamDialog extends LitElement {
       ${taken ? html`<div class="err">Another rule is already called "${r.name.trim()}".</div>` : blankExisting ? html`<div class="err">Give the rule a name.</div>` : nothing}
       <div class="h4">Block a message if</div>
       ${this._groupT(r.root)}
-      ${valid ? html`<div class="reads"><span class="note">Reads as:</span> ${rulePlain(r)}</div>` : nothing}
+      ${valid ? (rulePlain(r).length > 300 ? this._readsFolded(r.root)
+        : html`<div class="reads"><span class="note">Reads as:</span> ${rulePlain(r)}</div>`) : nothing}
       <p class="note">Drag ⠿ to move, or use ⋯ → Move to. Tick filters and use Group to put them in their own And/Or group.</p>
       ${this._scopePicker(r.scope, (sc) => { r.scope = sc; this._redraw(); })}
       ${valid ? this._preview(r, this._base) : nothing}
@@ -786,6 +787,20 @@ export class MeshCoreSpamDialog extends LitElement {
   }
 
   // ── share: export / import ──
+  /** "24 filters in 3 groups", for exports and imports (the full text can be very long). */
+  private _sizeText(root: SpamGroup): string {
+    const rows = rowsOf(root).length;
+    let groups = 0;
+    const walk = (g: SpamGroup) => g.children.forEach((c) => { if (c.kind === 'group') { groups++; walk(c); } });
+    walk(root);
+    return `${rows} filter${rows === 1 ? '' : 's'}${groups ? ` in ${groups + 1} groups` : ''}`;
+  }
+
+  /** The full reading, folded away unless asked for. */
+  private _readsFolded(root: SpamGroup) {
+    return html`<details class="reads"><summary class="note" style="cursor:pointer">${this._sizeText(root)} · show what it blocks</summary>
+      <div style="margin-top:6px;max-height:30vh;overflow:auto">${nodePlain(root)}</div></details>`;
+  }
   private _renderExport(v: Extract<SpamView, { kind: 'export' }>) {
     const { json, droppedChats } = exportJson(v.root, v.name, v.scope);
     const file = `${(v.name || 'spam-filter').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'spam-filter'}.json`;
@@ -800,7 +815,7 @@ export class MeshCoreSpamDialog extends LitElement {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
     return html`<h3>Export ${v.name ? `"${v.name}"` : 'this group'}</h3>
-      <p class="note">Send this to someone; they paste it into <b>Import…</b> in their spam filter. It reads as: ${nodePlain(v.root)}</p>
+      <p class="note">${this._sizeText(v.root)}. Send this to someone; they paste it into <b>Import…</b> in their spam filter, or load the file.</p>
       ${droppedChats ? html`<p class="note warn">The ${droppedChats} chat${droppedChats === 1 ? '' : 's'} picked in "Applies to" aren't included, as they only exist on this Home Assistant. Whole types (e.g. All channels) are.</p>` : nothing}
       <textarea class="in" readonly rows="12" style="width:100%;font-family:monospace;font-size:12px" @focus=${(e: Event) => (e.target as HTMLTextAreaElement).select()} .value=${json}></textarea>
       <div class="acts"><button @click=${() => this._go(v.back)}>Back</button>
@@ -836,7 +851,7 @@ export class MeshCoreSpamDialog extends LitElement {
     if (res && !res.ok) body = html`<div class="err">${res.error}</div>`;
     if (share) {
       const rule: SpamRule = { id: 0, on: true, name: name || nextRuleName(s.rules), root: share.root, scope: into ? into.draft.scope : this._impScope };
-      body = html`<div class="reads"><span class="note">${res!.ok ? res!.rows : 0} filter${res!.ok && res!.rows === 1 ? '' : 's'} · reads as:</span> ${nodePlain(share.root)}</div>
+      body = html`${this._readsFolded(share.root)}
         ${into ? nothing : html`
           <label class="f" style="margin-top:10px">Name<input class="in" maxlength="80" .value=${this._impName} placeholder=${nextRuleName(s.rules)}
             @input=${(e: Event) => { this._impName = (e.target as HTMLInputElement).value; }}></label>
