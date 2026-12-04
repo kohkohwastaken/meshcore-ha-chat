@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.11
+
+- **Import shows the filters, not a paragraph.** Pasted or loaded rules appear as the builder's And/Or boxes (read-only), with a count. **Open in the rule builder →** then opens it as a new, unsaved rule with its name and "Applies to" filled in (a name you already use gets " (2)"), so you can edit before saving. Importing into a group shows the same preview before adding.
+
 ## 0.4.15-beta.10
 
 - **Export** no longer prints the whole rule out in words; it just says how big it is ("21 filters"). **Import**, and the rule editor for long rules, show the same count with "show what it blocks" to unfold the full text.

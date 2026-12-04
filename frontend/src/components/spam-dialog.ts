@@ -115,8 +115,6 @@ export class MeshCoreSpamDialog extends LitElement {
   @state() private _markScope: SpamScope = { all: true };
   // import / export
   @state() private _imp = '';
-  @state() private _impName = '';
-  @state() private _impScope: SpamScope = { all: true };
   @state() private _copied = false;
 
   static styles = css`
@@ -182,6 +180,13 @@ export class MeshCoreSpamDialog extends LitElement {
     .steps span.on { background: var(--primary-color, #03a9f4); color: #fff; }
     .tg { border: 1px solid var(--divider-color, #3a3a3a); border-left: 3px solid #26a69a; border-radius: 8px; padding: 6px 8px 8px; margin: 6px 0; }
     .tg.and { border-left-color: #7e57c2; }
+    .trow.ro { flex-wrap: nowrap; }
+    .trow.ro { font-size: 13px; text-align: left; }
+    .trow.ro .rov { flex: 1; min-width: 0; word-break: break-word; font-size: 13px; text-align: left; }
+    .opl { font-size: 13px; padding: 2px 8px; }
+    .tg.and > .gh .opl { color: #b39ddb; }
+    .tg:not(.and) > .gh .opl { color: #80cbc4; }
+    .ro-box { max-height: 40vh; overflow: auto; margin-top: 10px; }
     .tg.new { background: rgba(255,193,7,.10); outline: 1px solid rgba(255,193,7,.5); }
     .gh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .gh select.op { font-weight: 700; }
@@ -230,7 +235,7 @@ export class MeshCoreSpamDialog extends LitElement {
     this._confirmDel = null;
     if (v.kind === 'rule') {
       this._base = v.rule;
-      if (v.draft) { this._draft = v.draft; this._open = new Set(); return; }
+      if (v.draft) { this._draft = v.draft; this._open = new Set(); return; } // _newId is set by whoever built the draft
       const d: SpamRule = v.rule ? clone(v.rule) : { id: 0, on: true, name: '', root: newGroup('or', [newCond()]), scope: { all: true } };
       withIds(d.root);
       this._newId = null;
@@ -245,8 +250,6 @@ export class MeshCoreSpamDialog extends LitElement {
     }
     if (v.kind === 'import') {
       this._imp = '';
-      this._impName = '';
-      this._impScope = { all: true };
       this._copied = false;
     }
     if (v.kind === 'export') this._copied = false;
@@ -796,6 +799,18 @@ export class MeshCoreSpamDialog extends LitElement {
     return `${rows} filter${rows === 1 ? '' : 's'}${groups ? ` in ${groups + 1} groups` : ''}`;
   }
 
+  /** The filters as the builder shows them, read-only (for imports). */
+  private _treeRO(n: SpamNode, top = true): TemplateResult {
+    if (n.kind !== 'group') {
+      const op = n.type === 'phrase' ? `${n.not ? "doesn't " : ''}${n.match === 'word' ? (n.not ? 'have word' : 'has word') : (n.not ? 'contain' : 'contains')}`
+        : ({ regex: ['matches', "doesn't match"], name: ['is', 'is not'], key: ['starts with', "doesn't start with"] } as const)[n.type][n.not ? 1 : 0];
+      return html`<div class="trow ro"><span class="tag">${COND_TYPES[n.type]}</span><span class="note">${op}</span><span class="rov">${n.value}</span></div>`;
+    }
+    return html`<div class="tg ${n.op}" style=${top ? 'margin-top:0' : ''}>
+      <div class="gh"><b class="opl">${n.op === 'or' ? 'Or' : 'And'}</b><span class="note">${n.op === 'or' ? 'any of these' : 'all of these'}</span></div>
+      <div class="kids">${n.children.map((c) => this._treeRO(c, false))}</div></div>`;
+  }
+
   /** The full reading, folded away unless asked for. */
   private _readsFolded(root: SpamGroup) {
     return html`<details class="reads"><summary class="note" style="cursor:pointer">${this._sizeText(root)} · show what it blocks</summary>
@@ -834,30 +849,14 @@ export class MeshCoreSpamDialog extends LitElement {
       if (!f) return;
       if (f.size > 256 * 1024) { this._flash('That file is too big to be a spam filter.'); return; }
       this._imp = await f.text();
-      if (!this._impName) this._impName = parseImport(this._imp).ok ? ((parseImport(this._imp) as { share: { name?: string } }).share.name ?? '') : '';
     };
-    const onText = (t: string) => {
-      this._imp = t;
-      const r = t.trim() ? parseImport(t) : null;
-      if (r?.ok) {
-        if (!this._impName && r.share.name) this._impName = r.share.name;
-        if (r.share.scope) this._impScope = r.share.scope;
-      }
-    };
-    const name = this._impName.trim();
-    const taken = nameTaken(s.rules, name);
+    const onText = (t: string) => { this._imp = t; };
     let body: unknown = nothing;
     let action: unknown = nothing;
     if (res && !res.ok) body = html`<div class="err">${res.error}</div>`;
     if (share) {
-      const rule: SpamRule = { id: 0, on: true, name: name || nextRuleName(s.rules), root: share.root, scope: into ? into.draft.scope : this._impScope };
-      body = html`${this._readsFolded(share.root)}
-        ${into ? nothing : html`
-          <label class="f" style="margin-top:10px">Name<input class="in" maxlength="80" .value=${this._impName} placeholder=${nextRuleName(s.rules)}
-            @input=${(e: Event) => { this._impName = (e.target as HTMLInputElement).value; }}></label>
-          ${taken ? html`<div class="err">You already have a rule called "${name}". Pick another name.</div>` : nothing}
-          ${this._scopePicker(this._impScope, (sc) => { this._impScope = sc; })}`}
-        ${this._preview(rule)}`;
+      body = html`<div class="note" style="margin-top:10px">${this._sizeText(share.root)}${share.name ? html` · shared as <b>${share.name}</b>` : nothing}</div>
+        <div class="ro-box">${this._treeRO(share.root)}</div>`;
       if (into) {
         action = html`<button class="p" @click=${() => {
           const g = findNode(into.draft.root, into.gid)?.node;
@@ -869,11 +868,13 @@ export class MeshCoreSpamDialog extends LitElement {
           this._go({ kind: 'rule', draft: { ...into.draft }, rule: into.base });
         }}>Add to the group</button>`;
       } else {
-        action = html`<button class="p" ?disabled=${taken || this._busy} @click=${async () => {
-          const ok = await this._save({ ...s, rules: [...s.rules, rule], mode: s.mode === 'off' ? 'line' : s.mode },
-            (r) => `Imported "${r.rules[r.rules.length - 1]?.name ?? rule.name}"${s.mode === 'off' ? '. The filter was off, so it\'s now on (show a line).' : ''}`);
-          if (ok) this._go({ kind: 'settings' });
-        }}>Add rule</button>`;
+        action = html`<button class="p" @click=${() => {
+          // Open it in the normal builder as a new, unsaved rule.
+          let nm = share.name?.trim() ?? '';
+          if (nm && nameTaken(s.rules, nm)) { let n = 2; while (nameTaken(s.rules, `${nm} (${n})`)) n++; nm = `${nm} (${n})`; }
+          this._newId = null;
+          this._go({ kind: 'rule', draft: { id: 0, on: true, name: nm, root: share.root, scope: share.scope ?? { all: true } } });
+        }}>Open in the rule builder →</button>`;
       }
     }
     return html`<h3>${into ? 'Import into this group' : 'Import a rule'}</h3>
