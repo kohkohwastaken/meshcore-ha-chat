@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.9
+
+- **Share spam filters.** In *Manage rules*, a rule's ⋯ → **Export (share)…** gives JSON to **Copy** or **Download**. **Import…** takes pasted JSON or a .json file, shows what it reads as and what it would hide, and adds it as a new rule. In the rule editor, a group's ⋯ has **Export this group…** and **Import into this group…**, for sharing just part of a rule. Chats picked in "Applies to" aren't exported, as they only exist on your Home Assistant; whole types like "All channels" are. Imports are only read as filters and are checked like typed ones (nothing in them runs).
+- **Odd characters are safe in filters.** Quotes, backslashes, `<`, `%`, regex symbols, emoji and any script are stored and matched exactly as typed (a phrase is never treated as a regex). Characters that can't be stored (hidden control characters, broken emoji halves) are refused with a message instead of breaking the save.
+- **Settings → Spam filter**: the rule count now sits in the description line, so it doesn't look clickable.
+
 ## 0.4.15-beta.8
 
 - **Settings → Spam filter** no longer lists every rule. It shows the mode and a count ("12 rules, 9 switched on"), with **+ New rule** and **Manage rules…** for the full list.

@@ -5,14 +5,16 @@ import { getSpamRecent, setSpamFilter, type SpamRecent } from '../api';
 import { stopHaKeys } from '../utils/stop-ha-keys';
 import {
   COND_TYPES, KIND_LABELS, MAX_DEPTH, condLabel, condValid, groupText, hitLabel, nameTaken, newCond, newGroup,
-  nextRuleName, nodeHit, inScope, announceSpam, nodePlain, riskyRegex, rowsOf, ruleMatch, rulePlain, scopeText, usesName, whyBlocked, withIds,
+  nextRuleName, nodeHit, inScope, announceSpam, exportJson, parseImport, badChars, nodePlain, riskyRegex, rowsOf, ruleMatch, rulePlain, scopeText, usesName, whyBlocked, withIds,
   type ChatKind, type CondType, type ScopeChat, type SpamCond, type SpamGroup, type SpamHit, type SpamMode, type SpamNode,
   type SpamRule, type SpamScope, type SpamSettings, type SpamTarget,
 } from '../utils/spam-filter';
 
 export type SpamView =
   | { kind: 'settings' }
-  | { kind: 'rule'; rule?: SpamRule; add?: SpamCond }
+  | { kind: 'rule'; rule?: SpamRule; add?: SpamCond; draft?: SpamRule }
+  | { kind: 'export'; root: SpamGroup; name?: string; scope?: SpamScope; back: SpamView }
+  | { kind: 'import'; into?: { draft: SpamRule; base?: SpamRule; gid: number } }
   | { kind: 'mark'; target: SpamTarget }
   | { kind: 'notspam'; target: SpamTarget };
 
@@ -111,6 +113,11 @@ export class MeshCoreSpamDialog extends LitElement {
   @state() private _choice: 'text' | 'phrase' | 'name' | 'key' = 'text';
   @state() private _pick = new Set<number>();
   @state() private _markScope: SpamScope = { all: true };
+  // import / export
+  @state() private _imp = '';
+  @state() private _impName = '';
+  @state() private _impScope: SpamScope = { all: true };
+  @state() private _copied = false;
 
   static styles = css`
     :host { color: var(--primary-text-color); }
@@ -175,6 +182,7 @@ export class MeshCoreSpamDialog extends LitElement {
     .steps span.on { background: var(--primary-color, #03a9f4); color: #fff; }
     .tg { border: 1px solid var(--divider-color, #3a3a3a); border-left: 3px solid #26a69a; border-radius: 8px; padding: 6px 8px 8px; margin: 6px 0; }
     .tg.and { border-left-color: #7e57c2; }
+    .tg.new { background: rgba(255,193,7,.10); outline: 1px solid rgba(255,193,7,.5); }
     .gh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .gh select.op { font-weight: 700; }
     .kids { margin-left: 12px; padding-left: 8px; border-left: 1px dashed var(--divider-color, #3a3a3a); }
@@ -222,6 +230,7 @@ export class MeshCoreSpamDialog extends LitElement {
     this._confirmDel = null;
     if (v.kind === 'rule') {
       this._base = v.rule;
+      if (v.draft) { this._draft = v.draft; this._open = new Set(); return; }
       const d: SpamRule = v.rule ? clone(v.rule) : { id: 0, on: true, name: '', root: newGroup('or', [newCond()]), scope: { all: true } };
       withIds(d.root);
       this._newId = null;
@@ -234,6 +243,13 @@ export class MeshCoreSpamDialog extends LitElement {
       this._draft = d;
       this._open = new Set();
     }
+    if (v.kind === 'import') {
+      this._imp = '';
+      this._impName = '';
+      this._impScope = { all: true };
+      this._copied = false;
+    }
+    if (v.kind === 'export') this._copied = false;
     if (v.kind === 'mark') {
       this._mStep = 'where';
       this._mWhere = null;
@@ -402,7 +418,9 @@ export class MeshCoreSpamDialog extends LitElement {
       ${v.kind === 'settings' ? this._renderSettings()
         : v.kind === 'rule' ? this._renderRule()
           : v.kind === 'mark' ? this._renderMark(v.target)
-            : this._renderNotSpam(v.target)}
+            : v.kind === 'export' ? this._renderExport(v)
+              : v.kind === 'import' ? this._renderImport(v)
+                : this._renderNotSpam(v.target)}
       ${this._err ? html`<div class="err">${this._err}</div>` : nothing}
     </dialog>`;
   }
@@ -439,6 +457,7 @@ export class MeshCoreSpamDialog extends LitElement {
         <input type="radio" .checked=${s.mode === k} ?disabled=${this._busy}><div><b>${l}</b><small>${d}</small></div></div>`)}
       <div class="h4">Rules · ${s.rules.filter((r) => r.on).length} of ${s.rules.length} on<span class="sp"></span>
         ${s.rules.length > 3 ? html`<input class="in" style="width:180px;text-transform:none;letter-spacing:0" placeholder="Search rules…" .value=${this._q} @input=${(e: Event) => { this._q = (e.target as HTMLInputElement).value; }}>` : nothing}
+        <button class="sm" style="text-transform:none;letter-spacing:0" title="Add a rule someone shared with you" @click=${() => this._go({ kind: 'import' })}>Import…</button>
         <button class="sm p" style="text-transform:none;letter-spacing:0" @click=${() => this._go({ kind: 'rule' })}>+ New rule</button></div>
       ${list.map((r) => html`<div class="lrow">
           <button class="sw ${r.on ? 'on' : ''}" title=${r.on ? 'On' : 'Off'} ?disabled=${this._busy} @click=${() => toggle(r)}></button>
@@ -448,6 +467,7 @@ export class MeshCoreSpamDialog extends LitElement {
           <button class="sm" @click=${() => this._go({ kind: 'rule', rule: r })}>Edit</button>
           <span class="menu"><button class="sm" @click=${(e: Event) => this._toggleMenu(r.id, e, true)}>⋯</button>
             ${this._listMenu === r.id ? html`<div class="pop" style=${this._menuAt}><button @click=${() => dup(r)}>Duplicate</button>
+              <button @click=${() => { this._listMenu = null; this._go({ kind: 'export', root: r.root, name: r.name, scope: r.scope, back: { kind: 'settings' } }); }}>Export (share)…</button>
               <button @click=${() => { this._listMenu = null; this._confirmDel = r; }}>Delete rule…</button></div>` : nothing}</span>
         </div>`)}
       ${!list.length ? html`<p class="note">${s.rules.length ? `No rules match "${this._q}".` : 'No rules yet. Add one here, or tap a message in a chat and choose Mark as spam.'}</p>` : nothing}
@@ -526,6 +546,9 @@ export class MeshCoreSpamDialog extends LitElement {
     return html`<div class="pop" style=${this._menuAt}>
       <button @click=${() => this._add(n, 'row')}>Add filter</button>
       <button ?disabled=${deep} @click=${() => this._add(n, 'group')}>Add group</button>
+      <div class="lbl">Share</div>
+      <button @click=${() => { this._menu = null; const d = this._draft!; this._go({ kind: 'export', root: clone(n), name: isRoot ? d.name : undefined, scope: isRoot ? d.scope : undefined, back: { kind: 'rule', draft: d, rule: this._base } }); }}>Export ${isRoot ? 'the whole rule' : 'this group'}…</button>
+      <button ?disabled=${deep} @click=${() => { this._menu = null; this._go({ kind: 'import', into: { draft: this._draft!, base: this._base, gid: n.id! } }); }}>Import into this group…</button>
       ${isRoot ? nothing : html`${moveList}<div class="lbl">Group</div>
         <button @click=${() => { const i = parent!.children.indexOf(n); parent!.children.splice(i, 1, ...n.children); this._menu = null; this._redraw(); this._toast(`Ungrouped. Its filters now follow the ${parent!.op.toUpperCase()} above.`); }}>Ungroup (keep its filters)</button>
         <button @click=${() => this._delete(n)}>Delete group and its filters</button>`}</div>`;
@@ -598,7 +621,7 @@ export class MeshCoreSpamDialog extends LitElement {
       <span class="cnt ${n ? 'hit' : ''}" title="Recent messages this filter catches on its own">${n === null ? '' : `caught ${n}`}</span>
       ${this._newId === r.id ? html`<span class="tag warn">new</span>` : nothing}
       <span class="menu"><button class="sm" @click=${(e: Event) => this._toggleMenu(r.id!, e)}>⋯</button>${this._menu === r.id ? this._menuFor(r) : nothing}</span>
-      ${bad ? html`<div class="note warn" style="flex-basis:100%">${r.type === 'regex' ? (riskyRegex(r.value) ? 'A repeat inside a repeat, like (a+)+, can freeze the chat. Simplify it.' : 'Not a valid regex.') : 'A key is hex characters (0-9, a-f).'}</div>` : nothing}
+      ${bad ? html`<div class="note warn" style="flex-basis:100%">${badChars(r.value) ? "Contains a hidden control character or a broken emoji, which can't be stored. Retype it." : r.type === 'regex' ? (riskyRegex(r.value) ? 'A repeat inside a repeat, like (a+)+, can freeze the chat. Simplify it.' : 'Not a valid regex.') : 'A key is hex characters (0-9, a-f).'}</div>` : nothing}
     </div>`;
   }
 
@@ -610,7 +633,7 @@ export class MeshCoreSpamDialog extends LitElement {
     const all = this._open.has(g.id!) || g.children.length <= FOLD + 1;
     const kids = all ? g.children : g.children.slice(0, FOLD);
     const d = this._dnd(g, false);
-    return html`<div class="tg ${g.op}" draggable=${isRoot ? 'false' : 'true'} @dragstart=${isRoot ? null : d.start} @dragend=${d.end}>
+    return html`<div class="tg ${g.op} ${this._newId === g.id ? 'new' : ''}" draggable=${isRoot ? 'false' : 'true'} @dragstart=${isRoot ? null : d.start} @dragend=${d.end}>
       <div class="gh ${this._sel.has(g.id!) ? 'sel' : ''}">
         ${isRoot ? nothing : html`<span class="hd" title="Drag to move">⠿</span>
           <input type="checkbox" .checked=${this._sel.has(g.id!)} @change=${(e: Event) => { const s = new Set(this._sel); (e.target as HTMLInputElement).checked ? s.add(g.id!) : s.delete(g.id!); this._sel = s; }}>`}
@@ -760,6 +783,91 @@ export class MeshCoreSpamDialog extends LitElement {
       <div class="acts"><button @click=${() => { this._mStep = ex ? 'pick' : 'name'; }}>Back</button>
         ${ex ? html`<button class="p" ?disabled=${!ok || !tgt} @click=${() => this._go({ kind: 'rule', rule: tgt, add: cond })}>Open "${tgt?.name}" to fine-tune →</button>`
           : html`<button class="p" ?disabled=${!ok || this._busy} @click=${create}>Create "${name}"</button>`}</div>`;
+  }
+
+  // ── share: export / import ──
+  private _renderExport(v: Extract<SpamView, { kind: 'export' }>) {
+    const { json, droppedChats } = exportJson(v.root, v.name, v.scope);
+    const file = `${(v.name || 'spam-filter').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'spam-filter'}.json`;
+    const copy = async () => {
+      try { await navigator.clipboard.writeText(json); this._copied = true; } catch { this._flash('Copying was blocked. Select the text and copy it instead.'); }
+    };
+    const download = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      a.download = file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    return html`<h3>Export ${v.name ? `"${v.name}"` : 'this group'}</h3>
+      <p class="note">Send this to someone; they paste it into <b>Import…</b> in their spam filter. It reads as: ${nodePlain(v.root)}</p>
+      ${droppedChats ? html`<p class="note warn">The ${droppedChats} chat${droppedChats === 1 ? '' : 's'} picked in "Applies to" aren't included, as they only exist on this Home Assistant. Whole types (e.g. All channels) are.</p>` : nothing}
+      <textarea class="in" readonly rows="12" style="width:100%;font-family:monospace;font-size:12px" @focus=${(e: Event) => (e.target as HTMLTextAreaElement).select()} .value=${json}></textarea>
+      <div class="acts"><button @click=${() => this._go(v.back)}>Back</button>
+        <button @click=${download}>Download ${file}</button>
+        <button class="p" @click=${copy}>${this._copied ? 'Copied ✓' : 'Copy'}</button></div>`;
+  }
+
+  private _renderImport(v: Extract<SpamView, { kind: 'import' }>) {
+    const s = this.settings;
+    const res = this._imp.trim() ? parseImport(this._imp) : null;
+    const share = res?.ok ? res.share : undefined;
+    const into = v.into;
+    const back = () => this._go(into ? { kind: 'rule', draft: into.draft, rule: into.base } : { kind: 'settings' });
+    const load = async (e: Event) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (!f) return;
+      if (f.size > 256 * 1024) { this._flash('That file is too big to be a spam filter.'); return; }
+      this._imp = await f.text();
+      if (!this._impName) this._impName = parseImport(this._imp).ok ? ((parseImport(this._imp) as { share: { name?: string } }).share.name ?? '') : '';
+    };
+    const onText = (t: string) => {
+      this._imp = t;
+      const r = t.trim() ? parseImport(t) : null;
+      if (r?.ok) {
+        if (!this._impName && r.share.name) this._impName = r.share.name;
+        if (r.share.scope) this._impScope = r.share.scope;
+      }
+    };
+    const name = this._impName.trim();
+    const taken = nameTaken(s.rules, name);
+    let body: unknown = nothing;
+    let action: unknown = nothing;
+    if (res && !res.ok) body = html`<div class="err">${res.error}</div>`;
+    if (share) {
+      const rule: SpamRule = { id: 0, on: true, name: name || nextRuleName(s.rules), root: share.root, scope: into ? into.draft.scope : this._impScope };
+      body = html`<div class="reads"><span class="note">${res!.ok ? res!.rows : 0} filter${res!.ok && res!.rows === 1 ? '' : 's'} · reads as:</span> ${nodePlain(share.root)}</div>
+        ${into ? nothing : html`
+          <label class="f" style="margin-top:10px">Name<input class="in" maxlength="80" .value=${this._impName} placeholder=${nextRuleName(s.rules)}
+            @input=${(e: Event) => { this._impName = (e.target as HTMLInputElement).value; }}></label>
+          ${taken ? html`<div class="err">You already have a rule called "${name}". Pick another name.</div>` : nothing}
+          ${this._scopePicker(this._impScope, (sc) => { this._impScope = sc; })}`}
+        ${this._preview(rule)}`;
+      if (into) {
+        action = html`<button class="p" @click=${() => {
+          const g = findNode(into.draft.root, into.gid)?.node;
+          if (!g || g.kind !== 'group') return;
+          const add = share.root.children.length === 1 ? share.root.children[0] : share.root;
+          if (depthOf(into.draft.root, g.id!) + 1 + height(add) > MAX_DEPTH) { this._flash(`That would go deeper than ${MAX_DEPTH} levels. Import it into a group higher up.`); return; }
+          g.children.push(add);
+          this._newId = add.id ?? null;
+          this._go({ kind: 'rule', draft: { ...into.draft }, rule: into.base });
+        }}>Add to the group</button>`;
+      } else {
+        action = html`<button class="p" ?disabled=${taken || this._busy} @click=${async () => {
+          const ok = await this._save({ ...s, rules: [...s.rules, rule], mode: s.mode === 'off' ? 'line' : s.mode },
+            (r) => `Imported "${r.rules[r.rules.length - 1]?.name ?? rule.name}"${s.mode === 'off' ? '. The filter was off, so it\'s now on (show a line).' : ''}`);
+          if (ok) this._go({ kind: 'settings' });
+        }}>Add rule</button>`;
+      }
+    }
+    return html`<h3>${into ? 'Import into this group' : 'Import a rule'}</h3>
+      <p class="note">Paste a filter someone exported, or load the .json file. Nothing in it runs; it's only read as filters, and checked the same way as ones you type.</p>
+      <textarea class="in" rows="8" style="width:100%;font-family:monospace;font-size:12px" placeholder='{ "kind": "meshcore-chat-spam-filter", … }'
+        .value=${this._imp} @input=${(e: Event) => onText((e.target as HTMLTextAreaElement).value)}></textarea>
+      <div style="margin-top:6px"><label class="note">Or load a file: <input type="file" accept=".json,application/json" @change=${load}></label></div>
+      ${body}
+      <div class="acts"><button @click=${back}>${into ? 'Back to the rule' : 'Cancel'}</button>${action}</div>`;
   }
 
   private _renderNotSpam(t: SpamTarget) {

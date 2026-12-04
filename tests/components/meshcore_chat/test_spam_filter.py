@@ -138,3 +138,43 @@ async def test_ws_recent_skips_outgoing_and_sorts(hass):
         conn = _Connection()
         await _call_ws(ws_api.ws_spam_filter_recent, hass, conn, {"id": 1, "limit": 500})
     assert [m["id"] for m in conn.results[0][1]["messages"]] == ["3", "1"]
+
+
+ODD = [
+    'he said "hi"', "it's", "back\\slash \\n \\u0041", "C:\\temp\\", "<script>alert(1)</script>", "${x} `tick`",
+    "50% off (today) [only] {now} *wow* +1 ?? ^^ $$ | a.b", "🚀🔥 free 👍🏽", "Ünïcödé ß", "مرحبا", "שלום", "日本語テキスト",
+    "zero\u200bwidth", "tab\there", "line\nbreak", "\\\\", "\"'`", "-- ; DROP TABLE x", "../../etc/passwd", "%00%0a",
+]
+
+
+def test_odd_characters_survive_saving_exactly():
+    """What the user typed is stored and read back byte for byte, through the
+    same JSON Home Assistant's Store writes."""
+    from homeassistant.helpers.json import json_bytes
+    import json
+
+    root = grp("or", *[row(v) for v in ODD], row('a"b\\c', "name"))
+    out = sf.validate({"mode": "line", "rules": [_rule(name='Trolls "and" \\co 🚀', root=root)]})
+    back = json.loads(json_bytes(out))
+    assert back == out
+    assert [c["value"] for c in back["rules"][0]["root"]["children"]][:-1] == [v.strip() for v in ODD]
+    assert back["rules"][0]["name"] == 'Trolls "and" \\co 🚀'
+
+
+@pytest.mark.parametrize("bad", ["a\x00b", "bell\x07", "esc\x1b[31m", "half \ud83d emoji", "del\x7f"])
+def test_unstorable_characters_refused(bad):
+    with pytest.raises(sf.SpamFilterError, match="can't be stored"):
+        sf.validate({"mode": "line", "rules": [_rule(root=grp("or", row(bad)))]})
+    with pytest.raises(sf.SpamFilterError, match="can't be stored"):
+        sf.validate({"mode": "line", "rules": [_rule(name=bad)]})
+
+
+@pytest.mark.parametrize("value", [{"a": 1}, ["x"], True])
+def test_non_text_values_refused(value):
+    with pytest.raises(sf.SpamFilterError, match="must be text"):
+        sf.validate({"mode": "line", "rules": [_rule(root=grp("or", row(value)))]})
+
+
+def test_scope_chat_names_cleaned_not_refused():
+    out = sf.validate({"mode": "line", "rules": [_rule(scope={"chats": [{"id": "ab\x00", "kind": "dm", "name": "Sam\x07 🚀"}]})]})
+    assert out["rules"][0]["scope"]["chats"] == [{"id": "ab", "kind": "dm", "name": "Sam 🚀"}]

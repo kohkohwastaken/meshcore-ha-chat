@@ -67,7 +67,7 @@ export const riskyRegex = (src: string) => /\([^()]*[+*][^()]*\)\s*[+*{]/.test(s
 
 export function condValid(c: SpamCond): boolean {
   const v = String(c.value ?? '').trim();
-  if (!v) return false;
+  if (!v || badChars(v)) return false;
   if (c.type === 'regex') return !riskyRegex(c.value) && compile(c.value) !== null;
   if (c.type === 'key') return /^[0-9a-f]{1,64}$/i.test(v);
   return true;
@@ -192,4 +192,88 @@ export function spamChatsFrom(conversations: Array<Record<string, unknown>>): Sc
     const id = c.pubkey_prefix as string;
     return [{ id, kind: c.type === 3 ? 'room' : 'dm', name: (c.adv_name as string) || id }];
   });
+}
+
+// ── Sharing rules and groups as JSON ──
+
+/** Same characters the server refuses: control characters and broken emoji halves. */
+// eslint-disable-next-line no-control-regex
+const BAD_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+export const badChars = (s: string) => BAD_CHARS.test(s);
+
+export const SHARE_KIND = 'meshcore-chat-spam-filter';
+export interface SpamShare {
+  kind: typeof SHARE_KIND;
+  version: 1;
+  name?: string;
+  /** "All chats" or whole kinds only. Picked chats belong to one install, so they aren't shared. */
+  scope?: SpamScope;
+  root: SpamGroup;
+}
+
+function plain(n: SpamNode): SpamNode {
+  if (n.kind === 'group') return { kind: 'group', op: n.op, children: n.children.map(plain) };
+  const { type, value, match, not } = n;
+  return { kind: 'row', type, value, match, not };
+}
+
+/** A rule (or one group of it) as shareable JSON text. */
+export function exportJson(root: SpamGroup, name?: string, scope?: SpamScope): { json: string; droppedChats: number } {
+  let shared: SpamScope | undefined;
+  let droppedChats = 0;
+  if (scope) {
+    droppedChats = scope.all ? 0 : (scope.chats ?? []).filter((c) => !(scope.kinds ?? []).includes(c.kind)).length;
+    shared = scope.all ? { all: true } : { all: false, kinds: scope.kinds ?? [] };
+  }
+  const out: SpamShare = { kind: SHARE_KIND, version: 1, ...(name ? { name } : {}), ...(shared ? { scope: shared } : {}), root: plain(root) as SpamGroup };
+  return { json: JSON.stringify(out, null, 2), droppedChats };
+}
+
+const MAX_IMPORT = 256 * 1024;
+/**
+ * Pasted or loaded JSON → a checked rule tree, or a reason it can't be used.
+ * Accepts our export, a bare group, or a whole rule. Never runs anything:
+ * values are only kept as text, and regexes are checked like typed ones.
+ */
+export function parseImport(text: string): { ok: true; share: SpamShare; rows: number } | { ok: false; error: string } {
+  if (text.length > MAX_IMPORT) return { ok: false, error: 'That is too big to be a spam filter (over 256 KB).' };
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch { return { ok: false, error: "That isn't valid JSON. Paste the whole text you were given, from { to }." }; }
+  if (!raw || typeof raw !== 'object') return { ok: false, error: "That doesn't look like a spam filter." };
+  const o = raw as Record<string, unknown>;
+  if (o.kind && o.kind !== SHARE_KIND && o.kind !== 'group') return { ok: false, error: "That doesn't look like a MeshCore Chat spam filter." };
+  if (o.version && o.version !== 1) return { ok: false, error: 'That was made by a newer version of MeshCore Chat. Update first.' };
+  const rootIn = (o.root ?? (o.kind === 'group' ? o : undefined)) as unknown;
+  let rows = 0;
+  const node = (n: unknown, depth: number): SpamNode | string => {
+    if (!n || typeof n !== 'object') return 'a filter that isn\'t valid';
+    const x = n as Record<string, unknown>;
+    if (x.kind === 'group') {
+      if (depth >= MAX_DEPTH) return `groups nested more than ${MAX_DEPTH} levels deep`;
+      if (x.op !== 'and' && x.op !== 'or') return 'a group that isn\'t And or Or';
+      if (!Array.isArray(x.children)) return 'a group without filters';
+      const kids: SpamNode[] = [];
+      for (const c of x.children) { const k = node(c, depth + 1); if (typeof k === 'string') return k; kids.push(k); }
+      return { kind: 'group', op: x.op, children: kids };
+    }
+    if (!['phrase', 'regex', 'name', 'key'].includes(x.type as string)) return `an unknown filter type (${String(x.type).slice(0, 20)})`;
+    if (typeof x.value !== 'string') return 'a filter whose value isn\'t text';
+    if (badChars(x.value)) return 'a filter with a character that can\'t be stored';
+    if (x.value.trim().length > 200) return 'a filter longer than 200 characters';
+    const c: SpamCond = { type: x.type as CondType, value: x.value.trim(), match: x.match === 'word' ? 'word' : 'contains', not: x.not === true };
+    if (!condValid(c)) return c.type === 'regex' ? `a regex that isn't allowed (${c.value.slice(0, 40)})` : c.type === 'key' ? 'a key that isn\'t hex' : 'an empty filter';
+    rows++;
+    if (rows > 1000) return 'more than 1000 filters';
+    return { kind: 'row', ...c };
+  };
+  const root = node(rootIn, 0);
+  if (typeof root === 'string') return { ok: false, error: `It has ${root}.` };
+  if (root.kind !== 'group' || !rows) return { ok: false, error: 'It has no filters.' };
+  let name = typeof o.name === 'string' ? o.name.trim().slice(0, 80) : undefined;
+  if (name && badChars(name)) name = undefined;
+  let scope: SpamScope | undefined;
+  const sc = o.scope as SpamScope | undefined;
+  if (sc && typeof sc === 'object') scope = sc.all ? { all: true } : { all: false, kinds: (sc.kinds ?? []).filter((k) => k === 'channel' || k === 'room' || k === 'dm'), chats: [] };
+  withIds(root);
+  return { ok: true, share: { kind: SHARE_KIND, version: 1, name, scope, root }, rows };
 }

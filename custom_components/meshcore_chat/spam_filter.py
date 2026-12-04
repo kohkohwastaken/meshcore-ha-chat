@@ -30,6 +30,25 @@ _HEX = re.compile(r"^[0-9a-f]{1,64}$")
 _RISKY = re.compile(r"\([^()]*[+*][^()]*\)\s*[+*{]")
 
 
+_BAD_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
+
+
+def _text(raw: Any, what: str, limit: int) -> str:
+    """A user-typed string, refused if it isn't text or has characters that
+    can't be stored (control characters, broken emoji halves). Everything
+    else (quotes, backslashes, <, emoji, any script) is kept as typed."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
+        raise SpamFilterError(f"{what} must be text.")
+    value = str(raw).strip()
+    if _BAD_CHARS.search(value):
+        raise SpamFilterError(f"{what} contains a character that can't be stored (a control character or a broken emoji).")
+    if len(value) > limit:
+        raise SpamFilterError(f"{what} is longer than {limit} characters.")
+    return value
+
+
 class SpamFilterError(ValueError):
     """A rule set that can't be saved, with a reason people can read."""
 
@@ -44,11 +63,9 @@ def _cond(raw: Any) -> dict[str, Any]:
     ctype = raw.get("type")
     if ctype not in TYPES:
         raise SpamFilterError(f"Unknown condition type: {ctype!r}.")
-    value = str(raw.get("value", "")).strip()
+    value = _text(raw.get("value"), "A filter", MAX_VALUE)
     if not value:
-        raise SpamFilterError("A condition is empty.")
-    if len(value) > MAX_VALUE:
-        raise SpamFilterError(f"A condition is longer than {MAX_VALUE} characters.")
+        raise SpamFilterError("A filter is empty.")
     match = raw.get("match", "contains")
     if match not in MATCHES:
         match = "contains"
@@ -76,7 +93,8 @@ def _scope(raw: Any) -> dict[str, Any]:
         cid = str(c.get("id", ""))[:80]
         kind = c.get("kind")
         if cid and kind in KINDS:
-            chats.append({"id": cid, "kind": kind, "name": str(c.get("name", cid))[:MAX_NAME]})
+            name = _BAD_CHARS.sub("", str(c.get("name") or cid))[:MAX_NAME]
+            chats.append({"id": _BAD_CHARS.sub("", cid), "kind": kind, "name": name})
     if len(chats) > MAX_CHATS:
         raise SpamFilterError("Too many chats picked for one rule.")
     return {"all": False, "kinds": sorted(set(kinds)), "chats": chats}
@@ -155,7 +173,7 @@ def validate(raw: Any, prev: dict[str, Any] | None = None) -> dict[str, Any]:
     for r in rules_in:
         if not isinstance(r, dict):
             raise SpamFilterError("A rule is not valid.")
-        label = str(r.get("name", "")).strip() or "A new rule"
+        label = (str(r.get("name")) if isinstance(r.get("name"), str) else "").strip()[:MAX_NAME] or "A new rule"
         root_in = r.get("root") if "root" in r else legacy_root(r.get("groups"))
         if not isinstance(root_in, dict) or root_in.get("kind") != "group":
             raise SpamFilterError(f"{label} has no filters.")
@@ -167,7 +185,7 @@ def validate(raw: Any, prev: dict[str, Any] | None = None) -> dict[str, Any]:
             rid = next_id
         used.add(rid)
         next_id = max(next_id, rid + 1)
-        name = str(r.get("name", "")).strip()[:MAX_NAME]
+        name = _text(r.get("name"), "A rule name", MAX_NAME)
         # Names are unique (ignoring case). Blank → "Rule N"; a clash (two
         # people saving at once) gets " (2)" rather than failing.
         name = _unique(name, taken) if name else _next_rule_name(taken)

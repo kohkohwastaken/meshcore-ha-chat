@@ -64,7 +64,9 @@ export class PreferencesPage extends LitElement {
     return html`
       <div class="card">
         <h2>Spam filter</h2>
-        <div class="help" style="margin-bottom:8px">Shared by everyone using this Home Assistant, unlike the other settings here. Blocked messages are never deleted.</div>
+        <div class="help" style="margin-bottom:8px">${s.rules.length
+          ? `${s.rules.length} rule${s.rules.length === 1 ? '' : 's'}, ${s.rules.filter((r) => r.on).length} switched on. `
+          : 'No rules yet; add one here, or tap a message in a chat and choose Mark as spam. '}Shared by everyone using this Home Assistant, unlike the other settings here. Blocked messages are never deleted.</div>
         <label class="row">
           <span class="text"><span class="title">Blocked messages</span>
             <span class="help">"Show a line" folds them into "3 blocked messages · Show". "Hidden" leaves no trace in the chat.</span></span>
@@ -72,12 +74,6 @@ export class PreferencesPage extends LitElement {
             ${modes.map(([k, l]) => html`<option value=${k} ?selected=${s.mode === k}>${l}</option>`)}
           </select>
         </label>
-        <div class="row">
-          <span class="text"><span class="title">Rules</span>
-            <span class="help">${s.rules.length
-              ? `${s.rules.length} rule${s.rules.length === 1 ? '' : 's'}, ${s.rules.filter((r) => r.on).length} switched on`
-              : 'No rules yet. Add one here, or tap a message in a chat and choose Mark as spam.'}</span></span>
-        </div>
         <div class="spam-acts">
           <button @click=${() => { this._spamView = { kind: 'rule' }; }}>+ New rule</button>
           <button @click=${() => { this._spamView = { kind: 'settings' }; }}>Manage rules…</button>
