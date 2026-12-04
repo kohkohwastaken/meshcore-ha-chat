@@ -207,3 +207,43 @@ async def test_command_box_failure_frees_the_repeater(hass, fast):
         conn = await _remote(hass, A, "ver")
     assert not conn.results
     assert not ws_api._link(hass, A).lock.locked()
+
+
+async def _log(hass, prefix):
+    await hass.async_block_till_done()
+    conn = _Connection()
+    await _call_ws(ws_api.ws_repeater_log, hass, conn, {"id": 99, "target_prefix": prefix})
+    return conn.results[0][1]["lines"]
+
+
+async def test_log_pairs_commands_with_replies_and_notes_problems(hass, fast):
+    mesh = FakeMesh({"get lat": (0.5, "> 51.29"), "get lon": (0.05, "> 0.42")})
+    p = _patches(mesh)
+    with p[0], p[1], p[2], p[3]:
+        conn = _Connection()
+        await _call_ws(ws_api.ws_repeater_get, hass, conn, {"id": 1, "target_prefix": A, "key": "lat", "source": "Read Location"})
+        await _get(hass, A, "lon", 2)
+        lines = await _log(hass, A)
+    summary = [(l["cmd"], l["k"], l["res"]) for l in lines]
+    assert ("get lat", "warn", "no reply") in summary
+    assert any(c == "late reply dropped" and k == "drop" and "51.29" in r for c, k, r in summary)
+    assert ("get lon", "ok", "> 0.42") in summary
+    assert lines[0]["src"] == "Read Location"
+
+
+async def test_log_never_contains_secrets(hass, fast):
+    mesh = FakeMesh({"password hunter2": (0.05, "password now: hunter2")})
+    p = _patches(mesh)
+    with p[0], p[1], p[2], p[3]:
+        conn = _Connection()
+        await _call_ws(ws_api.ws_repeater_set, hass, conn, {"id": 1, "target_prefix": A, "key": "password", "value": "hunter2"})
+        lines = await _log(hass, A)
+    assert "hunter2" not in str(lines)
+    assert lines[-1]["cmd"].startswith("password") and lines[-1]["res"] == "OK"
+
+
+async def test_log_keeps_the_last_200(hass, fast):
+    for i in range(205):
+        ws_api._cli_log(hass, A, "ok", f"get tx {i}", "> 22")
+    lines = await _log(hass, A)
+    assert len(lines) == 200 and lines[0]["cmd"] == "get tx 5"

@@ -3,7 +3,8 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { panelStyles } from '../styles';
 import type { HomeAssistant, PanelConfig, ManagedDevice, MeshCoreDevice, NeighborInfo, Contact } from '../types';
-import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, repeaterSet, type RepeaterSettingsState, type RepeaterKey, type RepeaterReply } from '../api';
+import '../components/repeater-log';
+import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, repeaterSet, setLogSource, type RepeaterSettingsState, type RepeaterKey, type RepeaterReply } from '../api';
 import '../components/repeater-view';
 import { repeaterIssues, ago as agoSecs } from '../utils/repeater';
 import '../components/sensor-tile';
@@ -1137,6 +1138,7 @@ export class DevicesPage extends LitElement {
     if (!this.hass) return;
     this._findBusy = true;
     try {
+      setLogSource('Find neighbours');
       const r = await repeaterAction(this.hass, device.pubkey_prefix.slice(0, 12), 'discover', this.config?.entry_id);
       if (r.paused) this._showStatusMessage(`Your message allowance is used up. Try again in ${r.paused} s.`, 'error');
       else if (r.no_reply) this._showStatusMessage(`${device.name} didn't answer`, 'error');
@@ -1274,6 +1276,7 @@ export class DevicesPage extends LitElement {
             ${showNeighbors ? this._renderInlineNeighbors(device, neighborState) : html`<p class="nb-note">Neighbours aren't collected for this repeater, so <b>Find neighbours</b> is hidden: you wouldn't see what it finds. Turn on
               <b>Enable Neighbor Entities</b> for it in the MeshCore integration (Configure → Manage Monitored Devices → Edit). <button class="link-btn" @click=${this._openManage}>Open settings</button></p>`}
           </div>
+          ${this.hass?.user?.is_admin ? html`<meshcore-repeater-log .hass=${this.hass} .prefix=${device.pubkey_prefix}></meshcore-repeater-log>` : nothing}
         </div>`;
     }
 
@@ -1927,6 +1930,7 @@ export class DevicesPage extends LitElement {
     const f = this._repForm;
     if (!f || !this.hass) return;
     const p = f.device.pubkey_prefix.slice(0, 12), e = this.config?.entry_id;
+    setLogSource({ rename: 'Rename', password: 'Change admin password', guest: 'Set guest password', import: 'Key management', clear: 'Clear stats' }[f.kind as string] ?? 'Repeater settings');
     const set = (key: RepeaterKey, v: unknown) => () => repeaterSet(this.hass!, p, key, v, e);
     this._repForm = { ...f, busy: true, msg: 'Sending…' };
     let err: string | null = null;

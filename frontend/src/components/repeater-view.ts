@@ -11,7 +11,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant, ManagedDevice, PanelConfig, Contact, DeviceConfig } from '../types';
 import type { EntityInfo } from '../utils/classify-entity';
 import {
-  repeaterGet, repeaterSet, getRepeaterLink, type RepeaterLink, repeaterAction, repeaterUsers, getDeviceConfig,
+  repeaterGet, repeaterSet, getRepeaterLink, setLogSource, type RepeaterLink, repeaterAction, repeaterUsers, getDeviceConfig,
   type RepeaterCache, type RepeaterKey, type RepeaterGroup, type MeshAllowance, type RepeaterReply,
 } from '../api';
 import {
@@ -213,6 +213,7 @@ export class RepeaterView extends LitElement {
 
   /** Read a settings card, one message per setting. Returns false if it stopped. */
   private async _read(group: RepeaterGroup, why = ''): Promise<boolean> {
+    { const short = ({ radio: 'radio', location: 'location', general: 'general', clock: 'clock' } as Record<string, string>)[group] ?? group; setLogSource(why ? `Edit ${short} (reading)` : `Read ${short}`); }
     if (!this.hass || this._busy) return false;
     this._busy = true;
     const keys = GROUP_KEYS[group];
@@ -251,6 +252,7 @@ export class RepeaterView extends LitElement {
   }
 
   private async _action(action: 'advert' | 'clock_sync' | 'discover', label: string, done: string) {
+    setLogSource(label);
     if (!this.hass || this._busy) return;
     this._busy = true;
     this._prog = html`<span class="spin"></span> ${label}: waiting for ${this.device.name}…`;
@@ -527,6 +529,7 @@ export class RepeaterView extends LitElement {
   };
 
   private async _saveRegions() {
+    setLogSource('Edit regions (saving)');
     const ed = this._editor;
     if (!ed || ed.kind !== 'region' || !this.hass) return;
     const p = this.device.pubkey_prefix.slice(0, 12), e = this._entry();
@@ -575,6 +578,7 @@ export class RepeaterView extends LitElement {
   }
 
   private async _saveRadio() {
+    setLogSource('Edit radio (saving)');
     const ed = this._editor;
     if (!ed || ed.kind !== 'radio' || !this.hass) return;
     const p = this.device.pubkey_prefix.slice(0, 12), e = this._entry(), f = ed.form, c = ed.cur;
@@ -602,6 +606,7 @@ export class RepeaterView extends LitElement {
   }
 
   private async _saveLocation() {
+    setLogSource('Edit location (saving)');
     const ed = this._editor;
     if (!ed || ed.kind !== 'location' || !this.hass) return;
     const p = this.device.pubkey_prefix.slice(0, 12), e = this._entry();

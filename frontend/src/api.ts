@@ -258,6 +258,7 @@ export async function executeRemote(
       type: 'meshcore_chat/execute_remote',
       target_prefix: targetPrefix,
       command,
+      source: 'Command box',
     };
     if (entryId) msg.entry_id = entryId;
     const result = await hass.callWS<{
@@ -1150,14 +1151,25 @@ function withEntry(msg: Record<string, unknown>, entryId?: string) {
 export function getRepeaterSettings(hass: HomeAssistant, entryId?: string): Promise<RepeaterSettingsState> {
   return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_settings' }, entryId));
 }
+/** What the next repeater commands are for, shown in the command log ("Edit radio", "Read Location"…). */
+let logSource = '';
+export function setLogSource(source: string): void { logSource = source.slice(0, 60); }
+const src = () => (logSource ? { source: logSource } : {});
+
 export function repeaterGet(hass: HomeAssistant, prefix: string, key: RepeaterKey, entryId?: string): Promise<RepeaterReply> {
-  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_get', target_prefix: prefix, key }, entryId));
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_get', target_prefix: prefix, key, ...src() }, entryId));
 }
 export function repeaterSet(hass: HomeAssistant, prefix: string, key: RepeaterKey, value: unknown, entryId?: string): Promise<RepeaterReply> {
-  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_set', target_prefix: prefix, key, value }, entryId));
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_set', target_prefix: prefix, key, value, ...src() }, entryId));
 }
 export function repeaterAction(hass: HomeAssistant, prefix: string, action: 'advert' | 'clock_sync' | 'discover' | 'reboot' | 'clear_stats', entryId?: string): Promise<RepeaterReply> {
-  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_action', target_prefix: prefix, action }, entryId));
+  return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_action', target_prefix: prefix, action, ...src() }, entryId));
+}
+
+/** One line of a repeater's command log. k: ok | warn | err | drop. */
+export interface RepeaterLogLine { t: number; cmd: string; res: string; k: 'ok' | 'warn' | 'err' | 'drop'; src: string; who: string; x: string }
+export function getRepeaterLog(hass: HomeAssistant, prefix: string): Promise<{ lines: RepeaterLogLine[]; max: number }> {
+  return hass.callWS({ type: 'meshcore_chat/repeater_log', target_prefix: prefix });
 }
 export function repeaterUsers(hass: HomeAssistant, prefix: string, entryId?: string): Promise<RepeaterReply> {
   return hass.callWS(withEntry({ type: 'meshcore_chat/repeater_users', target_prefix: prefix }, entryId));

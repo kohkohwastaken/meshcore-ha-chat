@@ -452,6 +452,7 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_favourites_get)
     websocket_api.async_register_command(hass, ws_favourites_set)
     websocket_api.async_register_command(hass, ws_repeater_link)
+    websocket_api.async_register_command(hass, ws_repeater_log)
     websocket_api.async_register_command(hass, ws_set_location_source)
     websocket_api.async_register_command(hass, ws_add_contact)
     websocket_api.async_register_command(hass, ws_add_contact_manual)
@@ -1618,6 +1619,7 @@ async def ws_execute_local(hass, connection, msg):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "meshcore_chat/execute_remote",
+        vol.Optional("source"): vol.All(str, vol.Length(max=60)),
         vol.Optional("entry_id"): str,
         vol.Required("target_prefix"): str,
         vol.Required("command"): str,
@@ -1701,7 +1703,15 @@ async def ws_execute_remote(hass, connection, msg):
             if settle > 0:
                 await asyncio.sleep(settle)
             got = asyncio.get_running_loop().create_future()
-            unsub = _subscribe_replies(coordinator, target_prefix, lambda _e: got.done() or got.set_result(True))
+
+            def _on_cmd_reply(event) -> None:
+                if got.done():
+                    return
+                payload = getattr(event, "payload", None) or {}
+                text = payload.get("text") if isinstance(payload, dict) else None
+                got.set_result(text if isinstance(text, str) else "")
+
+            unsub = _subscribe_replies(coordinator, target_prefix, _on_cmd_reply)
             link.command, link.since = command, time.time()
             cmd_result = await _parent_command(hass, connection, msg, coordinator, 'send_cmd', contact, command)
             failure = _command_failure(cmd_result)
@@ -1710,9 +1720,12 @@ async def ws_execute_remote(hass, connection, msg):
 
             async def _hold_until_reply(unsub=unsub) -> None:
                 try:
-                    await asyncio.wait_for(got, REPEATER_REPLY_TIMEOUT_S)
+                    text = await asyncio.wait_for(got, REPEATER_REPLY_TIMEOUT_S)
+                    _cli_log(hass, target_prefix, "ok", command, text, {"source": msg.get("source") or "Command box"}, connection)
                 except TimeoutError:
                     link.unsettle()
+                    _cli_log(hass, target_prefix, "warn", command, "no reply", {"source": msg.get("source") or "Command box"}, connection)
+                    _log_late_replies(hass, coordinator, target_prefix)
                 finally:
                     try:
                         unsub()
@@ -4312,6 +4325,46 @@ def _redact(command: str) -> str:
     return command
 
 
+REPEATER_LOG_MAX = 200
+
+
+async def _log_store(hass):
+    bucket = hass.data.setdefault(DOMAIN, {})
+    cached = bucket.get("_repeater_log")
+    if cached is None:
+        store = Store(hass, 1, "meshcore_chat.repeater_log")
+        data = await store.async_load()
+        cached = bucket["_repeater_log"] = (store, data if isinstance(data, dict) else {})
+    return cached
+
+
+def _who(connection) -> str:
+    user = getattr(connection, "user", None)
+    name = getattr(user, "name", None)
+    return name if isinstance(name, str) and name else "someone"
+
+
+def _cli_log(hass, prefix12: str, kind: str, command: str, result: str, msg: dict | None = None,
+             connection=None, extra: str = "") -> None:
+    """One line in this repeater's command log (kept on the server, newest last).
+    kind: ok | warn | err | drop. Secrets are never written."""
+    async def _write() -> None:
+        store, data = await _log_store(hass)
+        lines = data.setdefault(prefix12.lower(), [])
+        lines.append({
+            "t": int(time.time()),
+            "cmd": _redact(command)[:120],
+            "res": (result or "")[:200] if not command.lower().startswith(("password ", "set guest.password", "set prv.key")) else ("OK" if kind == "ok" else kind),
+            "k": kind,
+            "src": str((msg or {}).get("source") or "")[:60],
+            "who": _who(connection) if connection is not None else "",
+            "x": extra[:80],
+        })
+        del lines[:-REPEATER_LOG_MAX]
+        store.async_delay_save(lambda: data, 5)
+    hass.async_create_task(_write())
+
+
 def _link(hass, prefix12: str) -> _RepeaterLink:
     links = hass.data.setdefault(DOMAIN, {}).setdefault("_repeater_links", {})
     return links.setdefault(prefix12.lower(), _RepeaterLink())
@@ -4410,9 +4463,11 @@ async def _repeater_cli(hass, connection, msg, coordinator, contact, prefix12: s
     command to this repeater (see _RepeaterLink)."""
     link = _link(hass, prefix12)
     link.queued += 1
+    asked = time.time()
     try:
         await asyncio.wait_for(link.lock.acquire(), REPEATER_QUEUE_WAIT_S)
     except TimeoutError as ex:
+        _cli_log(hass, prefix12, "err", command, "gave up waiting for its turn", msg, connection)
         raise HomeAssistantError("busy") from ex
     finally:
         link.queued -= 1
@@ -4420,16 +4475,44 @@ async def _repeater_cli(hass, connection, msg, coordinator, contact, prefix12: s
         wait = link.settle_until - time.time()
         if wait > 0:
             await asyncio.sleep(wait)
+        waited = time.time() - asked
+        note = f"waited {waited:.0f} s for its turn" if waited >= 2 else ""
         link.command, link.since = command, time.time()
         try:
-            return await _repeater_cli_once(hass, connection, msg, coordinator, contact, prefix12, command, expect_reply)
+            reply = await _repeater_cli_once(hass, connection, msg, coordinator, contact, prefix12, command, expect_reply)
         except HomeAssistantError as ex:
             if str(ex) == "no_reply":
                 link.unsettle()
+                _cli_log(hass, prefix12, "warn", command, "no reply", msg, connection, note)
+                _log_late_replies(hass, coordinator, prefix12)
+            else:
+                _cli_log(hass, prefix12, "err", command, str(ex), msg, connection, note)
             raise
+        _cli_log(hass, prefix12, "ok", command, reply if expect_reply else "sent (no reply expected)", msg, connection, note)
+        return reply
     finally:
         link.command = None
         link.lock.release()
+
+
+def _log_late_replies(hass, coordinator, prefix12: str) -> None:
+    """While a repeater settles after a missed reply, note anything that
+    turns up: it's dropped (nobody takes it), but worth seeing in the log."""
+    def _on(event) -> None:
+        payload = getattr(event, "payload", None) or {}
+        text = payload.get("text") if isinstance(payload, dict) else None
+        if isinstance(text, str):
+            _cli_log(hass, prefix12, "drop", "late reply dropped", f'"{text}" arrived while settling (nobody was waiting)')
+    try:
+        unsub = _subscribe_replies(coordinator, prefix12, _on)
+    except Exception:  # noqa: BLE001
+        return
+    def _stop(_now=None) -> None:
+        try:
+            unsub()
+        except Exception:  # noqa: BLE001
+            pass
+    hass.loop.call_later(REPEATER_SETTLE_S, _stop)
 
 
 async def _repeater_cli_once(hass, connection, msg, coordinator, contact, prefix12: str, command: str, expect_reply: bool) -> str | None:
@@ -4512,6 +4595,7 @@ async def ws_repeater_settings(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): "meshcore_chat/repeater_get",
     vol.Optional("entry_id"): str,
+    vol.Optional("source"): vol.All(str, vol.Length(max=60)),
     vol.Required("target_prefix"): _PREFIX12,
     vol.Required("key"): vol.In(list(rs.READ_COMMANDS)),
 })
@@ -4550,6 +4634,7 @@ async def ws_repeater_get(hass, connection, msg):
                     connection.send_result(msg["id"], {"error": str(ex)[:160], "allowance": _allowance(coordinator)})
                     return
                 link.unsettle()
+                _cli_log(hass, prefix, "err", rs.READ_COMMANDS[key], f'"{reply}" doesn\'t fit {key.replace("_", " ")}' + (" again · read stopped" if retried else " · asking again"), msg, connection)
                 if retried:
                     connection.send_result(msg["id"], {"error": str(ex)[:160], "mismatch": True, "allowance": _allowance(coordinator)})
                     return
@@ -4573,6 +4658,7 @@ async def ws_repeater_get(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): "meshcore_chat/repeater_set",
     vol.Optional("entry_id"): str,
+    vol.Optional("source"): vol.All(str, vol.Length(max=60)),
     vol.Required("target_prefix"): _PREFIX12,
     vol.Required("key"): vol.In(["radio", "tx", "repeat", "advert_interval", "flood_advert_interval",
                                  "flood_max", "lat", "lon", "gps", "gps_advert", "region",
@@ -4646,14 +4732,19 @@ async def _verify_by_reading(hass, connection, msg, coordinator, contact, prefix
         now_value = rs.parse_reply(key, reply or "", now=time.time())
     except (HomeAssistantError, rs.ReplyError):
         _link(hass, prefix).unsettle()
+        _cli_log(hass, prefix, "err", f"(check after no reply) {key.replace('_', ' ')}", "couldn't read it back: can't tell if it changed", msg, connection)
         return {"verified": "unknown"}
     ok = rs.matches(key, wanted, now_value)
-    return {"verified": "unknown" if ok is None else "applied" if ok else "not_applied", "now": now_value}
+    verdict = "unknown" if ok is None else "applied" if ok else "not_applied"
+    _cli_log(hass, prefix, "ok" if ok else "warn", f"(check after no reply) {key.replace('_', ' ')}",
+             {"applied": "read back: applied ✓", "not_applied": "read back: NOT applied", "unknown": "read back: can't tell"}[verdict], msg, connection)
+    return {"verified": verdict, "now": now_value}
 
 
 @websocket_api.websocket_command({
     vol.Required("type"): "meshcore_chat/repeater_action",
     vol.Optional("entry_id"): str,
+    vol.Optional("source"): vol.All(str, vol.Length(max=60)),
     vol.Required("target_prefix"): _PREFIX12,
     vol.Required("action"): vol.In(list(rs.ACTIONS)),
 })
@@ -4866,3 +4957,16 @@ async def ws_repeater_link(hass, connection, msg):
     links = hass.data.get(DOMAIN, {}).get("_repeater_links", {})
     link = links.get(msg["target_prefix"].lower())
     connection.send_result(msg["id"], link.snapshot() if link else {"state": "ready", "command": None, "since": None, "settle_s": 0, "queued": 0})
+
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): "meshcore_chat/repeater_log",
+    vol.Required("target_prefix"): _PREFIX12,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_repeater_log(hass, connection, msg):
+    """This repeater's command log, oldest first (admins only, like the commands)."""
+    _store, data = await _log_store(hass)
+    connection.send_result(msg["id"], {"lines": list(data.get(msg["target_prefix"].lower(), [])), "max": REPEATER_LOG_MAX})

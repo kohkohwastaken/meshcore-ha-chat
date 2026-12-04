@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.15-beta.14
+
+- **Command log on each repeater's page** (at the bottom, folded; admins only). Every command sent to the repeater, paired with its reply: who sent it and from where (Edit radio, Read location, Find neighbours, the Command box…), plus what the queue did: *no reply*, *waited 15 s for its turn*, *read back: applied ✓*, *doesn't fit · read stopped*, and late replies that were dropped while settling. **Only problems** filter and **Copy log**. Keeps the last 200 lines per repeater, shared by everyone using this Home Assistant. Passwords and keys are never logged (they show as "…"). Replies still appear in the repeater's DM as before.
+
 ## 0.4.15-beta.13
 
 **Repeater commands can no longer get each other's replies.** A repeater's reply doesn't say which command it answers, so before this, a slow reply, two tabs or two people at once, or the Command… box during a read could put one setting's value against another (e.g. latitude shown as longitude), or start a knock-on where every later value is off by one.
