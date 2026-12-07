@@ -201,7 +201,7 @@ async def test_upgrade_copies_json_chats_in_once(hass, entry):
     db = await _async_open_store(hass, entry)
     assert isinstance(db, SqliteMessageStore)
     await db.store_message(CH, msg(4))  # arrives while copying
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert ids(await db.load_all(CH)) == ["m1", "m2", "m3", "m4"]
     assert await db.get_meta("active") == "1"
     await db.async_unload()
@@ -212,7 +212,7 @@ async def test_upgrade_copies_json_chats_in_once(hass, entry):
     assert ids(await js2.load_all(CH)) == ["m1", "m2", "m3"]
     await js2.async_unload()
     again = await _async_open_store(hass, entry)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert ids(await again.load_all(CH)) == ["m1", "m2", "m3", "m4"]
     await again.async_unload()
     for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):

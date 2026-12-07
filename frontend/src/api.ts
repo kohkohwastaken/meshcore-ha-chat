@@ -1222,3 +1222,32 @@ export async function getDirectHops(hass: HomeAssistant, since = 0): Promise<{ h
     return null;
   }
 }
+
+// ── How long messages are kept (shared; admins change) ──
+export type ChatKindKey = 'channel' | 'dm' | 'room';
+/** `forever`, or a most-messages count and an oldest-kept age in days (0 = no limit). */
+export type KeepRule = { forever: true } | { count: number; days: number };
+export interface StorageSettings {
+  defaults: Record<ChatKindKey, { count: number; days: number }>;
+  cap_mb: number;
+  spam: { mode: 'keep' | 'days'; days: number };
+  chats: Record<string, KeepRule>;
+  rev: number;
+}
+export interface StorageChat { entity_id: string; name: string; kind: ChatKindKey; count: number; bytes: number }
+export interface StorageOverview {
+  settings: StorageSettings;
+  chats: StorageChat[];
+  total: { count: number; bytes: number; file_bytes: number };
+  admin: boolean;
+}
+export function getStorage(hass: HomeAssistant): Promise<StorageOverview> {
+  return hass.callWS<StorageOverview>({ type: 'meshcore_chat/storage_get' });
+}
+/** Save keep settings (admins). Rejects with code "conflict" if someone else saved first. */
+export function setStorage(hass: HomeAssistant, settings: StorageSettings): Promise<{ settings: StorageSettings }> {
+  return hass.callWS<{ settings: StorageSettings }>({ type: 'meshcore_chat/storage_set', settings });
+}
+export function clearChatHistory(hass: HomeAssistant, entityId: string): Promise<{ cleared: boolean }> {
+  return hass.callWS<{ cleared: boolean }>({ type: 'meshcore_chat/storage_clear_chat', entity_id: entityId });
+}

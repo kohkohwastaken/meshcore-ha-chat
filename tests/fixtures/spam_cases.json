@@ -1,0 +1,1486 @@
+[
+ {
+  "name": "phrase contains, any case",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "meshcore.co.uk",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "Visit MESHCORE.CO.UK now",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "phrase no match",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "casino",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "hello there",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "whole word matches word",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "fraud",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "it's a fraud!",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "whole word ignores part of a word",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "fraud",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "fraudulent site",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "whole word with accents next to it",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "cafe",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "caféteria cafe",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "whole word, letter after is accented",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "caf",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "café",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "whole word with digits next to it",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "rx",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "rx2 only",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "whole word with underscore next to it",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "bot",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "my_bot here",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "whole word with emoji next to it",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "spam",
+        "match": "word",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "🦊spam🦊",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "regex",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "regex",
+        "value": "\\bbuy\\s+now\\b",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "BUY   now!!",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "risky regex is ignored",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "regex",
+        "value": "(a+)+$",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "aaaa",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "broken regex is ignored",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "regex",
+        "value": "([",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "([",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "sender name exact, any case",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "name",
+        "value": "Spammer",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "hi",
+   "sender": "  spammer ",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "sender name partial does not match",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "name",
+        "value": "Spam",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "hi",
+   "sender": "Spammer",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "sender key prefix",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "key",
+        "value": "AB12",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "ab12cd",
+   "kind": "dm",
+   "text": "hi",
+   "sender": "",
+   "key": "ab12cd34",
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "sender key missing",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "key",
+        "value": "ab12",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "hi",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "bad key value ignored",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "key",
+        "value": "xyz",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "hi",
+   "sender": "",
+   "key": "xyz",
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "NOT row",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "and",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "link",
+        "match": "contains",
+        "not": false
+       },
+       {
+        "kind": "row",
+        "type": "name",
+        "value": "Friend",
+        "match": "contains",
+        "not": true
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "a link",
+   "sender": "Stranger",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "NOT row blocks",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "and",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "link",
+        "match": "contains",
+        "not": false
+       },
+       {
+        "kind": "row",
+        "type": "name",
+        "value": "Friend",
+        "match": "contains",
+        "not": true
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "a link",
+   "sender": "friend",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "and needs all",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "and",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "a",
+        "match": "contains",
+        "not": false
+       },
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "zzz",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "a b c",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "nested or inside and",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "and",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "deal",
+        "match": "contains",
+        "not": false
+       },
+       {
+        "kind": "group",
+        "op": "or",
+        "children": [
+         {
+          "kind": "row",
+          "type": "phrase",
+          "value": "cheap",
+          "match": "contains",
+          "not": false
+         },
+         {
+          "kind": "row",
+          "type": "phrase",
+          "value": "free",
+          "match": "contains",
+          "not": false
+         }
+        ]
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "free deal",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "empty group ignored, rest decides",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "and",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       },
+       {
+        "kind": "group",
+        "op": "or",
+        "children": []
+       },
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "rule with nothing usable never matches",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "   ",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "anything",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "disabled rule",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": false,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "filter off",
+  "settings": {
+   "mode": "off",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "hidden mode still spam",
+  "settings": {
+   "mode": "hidden",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "marked not spam",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [
+    "m1"
+   ],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "outgoing never spam",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": true
+  },
+  "spam": false
+ },
+ {
+  "name": "scope by kind in",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": false,
+      "kinds": [
+       "dm"
+      ]
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "aa",
+   "kind": "dm",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "scope by kind out",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": false,
+      "kinds": [
+       "dm"
+      ]
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "scope picked chat",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": false,
+      "kinds": [],
+      "chats": [
+       {
+        "id": "2",
+        "kind": "channel",
+        "name": "#london"
+       }
+      ]
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "2",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ },
+ {
+  "name": "scope picked chat, other chat",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "x",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": false,
+      "kinds": [],
+      "chats": [
+       {
+        "id": "2",
+        "kind": "channel",
+        "name": "#london"
+       }
+      ]
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "3",
+   "kind": "channel",
+   "text": "x",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": false
+ },
+ {
+  "name": "second rule matches",
+  "settings": {
+   "mode": "line",
+   "rules": [
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "nope",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    },
+    {
+     "id": 1,
+     "on": true,
+     "name": "r",
+     "root": {
+      "kind": "group",
+      "op": "or",
+      "children": [
+       {
+        "kind": "row",
+        "type": "phrase",
+        "value": "yes",
+        "match": "contains",
+        "not": false
+       }
+      ]
+     },
+     "scope": {
+      "all": true
+     }
+    }
+   ],
+   "allowed": [],
+   "next_id": 9,
+   "rev": 1
+  },
+  "target": {
+   "id": "m1",
+   "chat_id": "0",
+   "kind": "channel",
+   "text": "yes",
+   "sender": "",
+   "key": null,
+   "outgoing": false
+  },
+  "spam": true
+ }
+]

@@ -3,6 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from '../types';
 import { getSpamFilter, setSpamFilter } from '../api';
 import '../components/spam-dialog';
+import '../components/storage-settings';
 import type { SpamView } from '../components/spam-dialog';
 import { EMPTY_SPAM, SPAM_CHANGED, announceSpam, type ScopeChat, type SpamMode, type SpamSettings } from '../utils/spam-filter';
 import { setTrackableChannelLimit, trackableChannelLimit } from '../utils/message-limit';
@@ -66,7 +67,7 @@ export class PreferencesPage extends LitElement {
         <h2>Spam filter</h2>
         <div class="help" style="margin-bottom:8px">${s.rules.length
           ? `${s.rules.length} rule${s.rules.length === 1 ? '' : 's'}, ${s.rules.filter((r) => r.on).length} switched on. `
-          : 'No rules yet; add one here, or tap a message in a chat and choose Mark as spam. '}Shared by everyone using this Home Assistant, unlike the other settings here. Blocked messages are never deleted.</div>
+          : 'No rules yet; add one here, or tap a message in a chat and choose Mark as spam. '}Shared by everyone using this Home Assistant, unlike the other settings here. Blocked messages are only hidden, unless Message storage below is set to delete spam.</div>
         <label class="row">
           <span class="text"><span class="title">Blocked messages</span>
             <span class="help">"Show a line" folds them into "3 blocked messages · Show". "Hidden" leaves no trace in the chat.</span></span>
@@ -223,6 +224,8 @@ export class PreferencesPage extends LitElement {
 
         ${this._renderSpam()}
 
+        <meshcore-storage-settings .hass=${this.hass}></meshcore-storage-settings>
+
         <div class="card">
           <h2>Reactions</h2>
           <div class="formula">
@@ -302,7 +305,7 @@ export class PreferencesPage extends LitElement {
           </label>` : ''}
         </div>
 
-        <p class="foot">These preferences are saved in this browser.</p>
+        <p class="foot">These preferences are saved in this browser, except the spam filter and message storage, which are shared.</p>
       </div></div>
     `;
   }

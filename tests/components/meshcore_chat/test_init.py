@@ -31,7 +31,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.meshcore_chat import (
     MeshCoreChatRuntimeData,
-    _async_options_updated,
     _make_connection_state_handler,
     _make_delivery_update_handler,
     _make_message_handler,
@@ -474,32 +473,6 @@ def test_connection_state_handler_is_callable_no_op(
     # Neither raises.
     on(_make_event({}))
     off(_make_event({}))
-
-
-# ─── _async_options_updated ────────────────────────────────────────────
-
-
-async def test_options_updated_re_runs_cleanup(
-    hass: HomeAssistant,
-    config_entry: MockConfigEntry,
-    mock_store: MagicMock,
-) -> None:
-    """Options-flow update → MessageStore.cleanup_old_messages re-runs."""
-    await _async_options_updated(hass, config_entry)
-    mock_store.cleanup_old_messages.assert_awaited_once()
-
-
-async def test_options_updated_silent_when_store_missing(
-    hass: HomeAssistant,
-) -> None:
-    """Runtime-data of the wrong type → options-update is a silent no-op."""
-    entry = MockConfigEntry(domain=DOMAIN, title="x", data={}, options={})
-    entry.add_to_hass(hass)
-    # Set runtime_data to a non-RuntimeData value to exercise the defensive
-    # ``isinstance`` guard in ``_resolve_store`` without tripping the
-    # MockConfigEntry-doesn't-define-runtime_data AttributeError.
-    entry.runtime_data = None  # type: ignore[assignment]
-    await _async_options_updated(hass, entry)  # must not raise
 
 
 # ─── async_unload_entry ─────────────────────────────────────────────────

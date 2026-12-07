@@ -24,7 +24,7 @@ The panel has five tabs. On a phone they move to a bar along the bottom.
 - **Rooms** (room servers): opening one logs you in and catches you up on posts you missed, showing who wrote each post. Nothing is sent in the background: use ⟳ Check for new posts when you want an update. The panel warns you if you're read-only or if the room has stopped sending to you.
 - **Search** within a conversation, unread counts, and delivery status (Sent, Repeated, Waiting) with Resend.
 - **Favourites**: star channels, rooms or DMs (the ☆ on hover, or ⋯ → Add to favourites) to pin them in a ★ Favourites section at the top of the chat list. Saved per Home Assistant user, so they follow you between devices.
-- **Spam filter** (Settings → Spam filter, ⋯ → Spam filter in a chat, or tap a message → Mark as spam): rules built from words or phrases (contains or whole word), regex, sender name or sender key, in nested And/Or groups, each applying to the chats you pick. A preview shows what a rule would hide before you save it. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're never deleted, and **Not spam** undoes it. Share rules with other people by exporting and importing them as JSON. One shared rule set for everyone using this Home Assistant. Off by default.
+- **Spam filter** (Settings → Spam filter, ⋯ → Spam filter in a chat, or tap a message → Mark as spam): rules built from words or phrases (contains or whole word), regex, sender name or sender key, in nested And/Or groups, each applying to the chats you pick. A preview shows what a rule would hide before you save it. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're only deleted if Message storage is set to delete spam, and **Not spam** undoes it. Share rules with other people by exporting and importing them as JSON. One shared rule set for everyone using this Home Assistant. Off by default.
 
 ### 👥 Contacts
 
@@ -131,7 +131,7 @@ For walkthroughs of common tasks and things worth knowing (radio reboots, renami
 
 ## Known limitations
 
-- **Message history isn't a permanent log.** By default it keeps 90 days and up to 500 messages per conversation. Change this in Settings → Devices & Services → MeshCore Chat → Configure. Messages are kept in a SQLite database, so chats can hold up to 100,000 messages each.
+- **Message history isn't a permanent log.** Set how long messages are kept in the panel's **Settings → Message storage**: per kind of chat, per chat, a total size limit, and spam clean-up. Messages are kept in a SQLite database, so chats can hold up to 100,000 messages each.
 - **Reactions and replies aren't part of MeshCore itself.** They're text conventions between apps, so an app that doesn't know them shows them as ordinary messages.
 - **Discover traces don't always come back** on long routes. If one fails, pick the repeaters yourself or enter the path.
 - **The spam filter hides messages in the chat only.** Unread counts and the chat list's last-message preview still include blocked messages.

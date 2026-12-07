@@ -24,7 +24,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -97,6 +97,10 @@ class SqliteMessageStore(MessageStore):
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="meshcore_chat_db")
         self._db: sqlite3.Connection | None = None
         self._pending_index: list[tuple[str, dict | None]] = []
+        # Set by the integration: the keep rule for a chat ({'forever': True}
+        # or {'count': n, 'days': d}, 0 = no limit). Without it the old
+        # options apply.
+        self.rule_for: Callable[[str, dict], dict] | None = None
 
     # ── plumbing ───────────────────────────────────────────────────────────
 
@@ -329,8 +333,16 @@ class SqliteMessageStore(MessageStore):
 
     # ── writes ─────────────────────────────────────────────────────────────
 
+    def _cap_for(self, entity_id: str, message: dict | None = None) -> int:
+        if self.rule_for is None:
+            return self._max()
+        rule = self.rule_for(entity_id, message or {})
+        if rule.get("forever") or not rule.get("count"):
+            return SQLITE_MAX
+        return max(1, min(SQLITE_MAX, int(rule["count"])))
+
     async def store_message(self, entity_id: str, message: dict) -> None:
-        cap = self._max()
+        cap = self._cap_for(entity_id, message)
 
         def w(db: sqlite3.Connection) -> bool:
             cur = db.execute(
@@ -468,6 +480,115 @@ class SqliteMessageStore(MessageStore):
         if pruned:
             self._schedule_index_save()
             _LOGGER.info("Message retention cleanup: pruned %d messages older than %d days", pruned, days)
+
+    async def apply_limits(
+        self,
+        rules: dict[str, dict],
+        *,
+        cap_bytes: int = 0,
+        spam_before: str | None = None,
+        is_spam: Callable[[str, dict], bool] | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, int]:
+        """Remove what the keep rules say to. Returns counts removed by reason.
+
+        ``rules``: each chat's rule ({'forever': True} or {'count', 'days'}).
+        ``cap_bytes``: total size limit (0 = none); the oldest messages of the
+        biggest chats go first, and chats kept forever are never trimmed.
+        ``spam_before``/``is_spam``: received messages older than this time
+        that ``is_spam`` catches are removed.
+        """
+        now = now or datetime.now(timezone.utc)
+
+        def w(db: sqlite3.Connection) -> dict[str, int]:
+            out = {"age": 0, "count": 0, "spam": 0, "size": 0}
+            touched: set[str] = set()
+            for eid, rule in rules.items():
+                if rule.get("forever"):
+                    continue
+                if rule.get("days"):
+                    cutoff = (now - timedelta(days=int(rule["days"]))).isoformat()
+                    n = db.execute("DELETE FROM messages WHERE entity_id=? AND ts < ?", (eid, cutoff)).rowcount
+                    out["age"] += n
+                    if n:
+                        touched.add(eid)
+                limit = int(rule.get("count") or 0) or SQLITE_MAX
+                over = db.execute("SELECT COUNT(*) FROM messages WHERE entity_id=?", (eid,)).fetchone()[0] - limit
+                if over > 0:
+                    db.execute(
+                        "DELETE FROM messages WHERE seq IN (SELECT seq FROM messages WHERE entity_id=? ORDER BY ts, seq LIMIT ?)",
+                        (eid, over),
+                    )
+                    out["count"] += over
+                    touched.add(eid)
+            if is_spam and spam_before:
+                doomed = []
+                for seq, eid, data in db.execute(
+                    "SELECT seq, entity_id, data FROM messages WHERE outgoing=0 AND ts < ?", (spam_before,)
+                ):
+                    try:
+                        m = json.loads(data)
+                    except ValueError:
+                        continue
+                    if isinstance(m, dict) and is_spam(eid, m):
+                        doomed.append((seq, eid))
+                for i in range(0, len(doomed), 500):
+                    part = doomed[i:i + 500]
+                    db.execute(f"DELETE FROM messages WHERE seq IN ({','.join('?' * len(part))})", [s for s, _ in part])
+                out["spam"] = len(doomed)
+                touched.update(e for _, e in doomed)
+            if cap_bytes:
+                sizes = dict(db.execute("SELECT entity_id, SUM(length(data)) FROM messages GROUP BY entity_id").fetchall())
+                total = sum(sizes.values())
+                keep_all = {e for e, r in rules.items() if r.get("forever")}
+                while total > cap_bytes:
+                    trim = [e for e in sizes if e not in keep_all and sizes[e] > 0]
+                    if not trim:
+                        break
+                    eid = max(trim, key=lambda e: sizes[e])
+                    rows = db.execute(
+                        "SELECT seq, length(data) FROM messages WHERE entity_id=? ORDER BY ts, seq LIMIT 200", (eid,)
+                    ).fetchall()
+                    freed, gone = 0, []
+                    for seq, size in rows:
+                        gone.append(seq)
+                        freed += size
+                        if total - freed <= cap_bytes:
+                            break
+                    db.execute(f"DELETE FROM messages WHERE seq IN ({','.join('?' * len(gone))})", gone)
+                    out["size"] += len(gone)
+                    sizes[eid] -= freed
+                    total -= freed
+                    touched.add(eid)
+            for eid in touched:
+                self._refresh_index(db, eid)
+            return out
+
+        result = await self._run(w)
+        if any(result.values()):
+            self._schedule_index_save()
+            _LOGGER.info("MeshCore Chat clean-up removed %s", ", ".join(f"{n} by {k}" for k, n in result.items() if n))
+        return result
+
+    async def usage(self) -> dict[str, dict[str, int]]:
+        """Messages and bytes per chat."""
+        rows = await self._run(lambda db: db.execute(
+            "SELECT entity_id, COUNT(*), SUM(length(data)) FROM messages GROUP BY entity_id"
+        ).fetchall())
+        return {e: {"count": c, "bytes": b or 0} for e, c, b in rows}
+
+    async def file_bytes(self) -> int:
+        """Size of the database on disk (with its write-ahead log)."""
+        def size() -> int:
+            n = 0
+            for p in (self._path, self._path.with_name(self._path.name + "-wal")):
+                try:
+                    n += p.stat().st_size
+                except OSError:
+                    pass
+            return n
+
+        return await asyncio.get_running_loop().run_in_executor(None, size)
 
     # ── switching stores ───────────────────────────────────────────────────
 

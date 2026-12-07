@@ -69,6 +69,7 @@ class MeshCoreChatRuntimeData:
     """
 
     store: MessageStore
+    retention: Any = None
 
 
 # Type alias for ConfigEntry parameterized with our runtime data shape.
@@ -165,16 +166,14 @@ async def async_setup_entry(
     # Per-entry runtime state lives on entry.runtime_data (Bronze pattern,
     # post-2024.6). Process-global singletons (panel registration, WS
     # commands, unread tracker) continue to live on hass.data[DOMAIN].
-    entry.runtime_data = MeshCoreChatRuntimeData(store=store)
+    # Keep settings (per kind of chat, size limit, spam, per chat) and the
+    # clean-up that applies them: now in the background, then hourly.
+    from .retention import Retention
 
-    # Best-effort retention pass at startup. Failures here must not block
-    # setup — they are logged and we continue.
-    try:
-        await store.cleanup_old_messages()
-    except Exception as ex:  # pragma: no cover - defensive
-        _LOGGER.warning(
-            "MessageStore retention cleanup failed at startup: %s", ex
-        )
+    retention = Retention(hass, entry, store)
+    await retention.async_load()
+    entry.runtime_data = MeshCoreChatRuntimeData(store=store, retention=retention)
+    entry.async_create_background_task(hass, retention.async_cleanup(), "meshcore_chat startup clean-up")
 
     # Process-global state container — singleton flags + unread tracker.
     bucket = hass.data.setdefault(DOMAIN, {})
@@ -269,10 +268,6 @@ async def async_setup_entry(
         _make_connection_state_handler(hass, entry.entry_id, connected=False),
     ))
 
-    # Re-run retention cleanup when options change (per-conversation cap
-    # is read lazily on each save and needs no listener; retention days
-    # do because the prune pass only runs at startup otherwise).
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     _LOGGER.info(
         "MeshCore Chat configured for entry %s (%d conversations indexed)",
@@ -294,6 +289,8 @@ async def async_unload_entry(
     """
     runtime = entry.runtime_data
     if isinstance(runtime, MeshCoreChatRuntimeData):
+        if runtime.retention is not None:
+            runtime.retention.async_unload()
         await runtime.store.async_unload()
 
     # Flush any pending debounced last-read save before tearing down
@@ -702,23 +699,3 @@ async def _async_open_store(hass: HomeAssistant, entry: MeshCoreChatConfigEntry)
 
         entry.async_create_background_task(hass, _copy_in(), "meshcore_chat copy JSON messages into the database")
     return store
-
-
-async def _async_options_updated(
-    hass: HomeAssistant, entry: MeshCoreChatConfigEntry
-) -> None:
-    """Handle options-flow updates without requiring an HA restart.
-
-    Retention values are read lazily from ``entry.options`` on each
-    MessageStore call, so per-conversation caps take effect immediately
-    on the next save. The retention-window threshold, however, is only
-    applied during ``cleanup_old_messages`` — re-run it now so a tighter
-    retention window prunes immediately rather than at next HA startup.
-    """
-    store = _resolve_store(hass, entry.entry_id)
-    if store is None:
-        return
-    try:
-        await store.cleanup_old_messages()
-    except Exception as ex:  # pragma: no cover - defensive
-        _LOGGER.warning("Options-update retention pass failed: %s", ex)

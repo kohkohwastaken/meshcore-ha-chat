@@ -2,6 +2,17 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.8
+
+- **Message storage settings in the panel** (Settings → Message storage). Everyone sees them; only admins can change them.
+  - **Per kind of chat:** most messages per chat and oldest kept, separately for channels, direct messages and rooms. A message goes when its chat passes either.
+  - **Per chat:** keep forever, or a chat's own count and age; and **Clear history…** for one chat.
+  - **Total size limit** (your choice of MB, or none): trims the oldest messages of the biggest chats first, never chats kept forever.
+  - **Spam:** keep it, or delete it after a number of days. Home Assistant now checks the spam rules itself for this, with the same results as the panel (the same 33 test cases run against both).
+  - An overview of how many messages are stored and the space they take.
+  - Applied when messages arrive, hourly, and straight after a change.
+- **The integration's Configure form is gone.** Its two values (max messages, retention days) are carried over to every kind of chat on the first start, so nothing changes until you change it. Fresh installs start with channels at 5,000 messages or 90 days, DMs kept forever, and rooms up to 5,000 messages.
+
 ## 0.4.17-beta.7
 
 - **SQLite is now the only message store.** The JSON store and the **Message storage** option are gone.

@@ -34,10 +34,6 @@ from homeassistant.loader import IntegrationNotFound
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.meshcore_chat import config_flow
-from custom_components.meshcore_chat.const import (
-    OPT_MAX_MESSAGES_PER_CONVERSATION,
-    OPT_MESSAGE_RETENTION_DAYS,
-)
 
 DOMAIN = "meshcore_chat"
 
@@ -101,56 +97,18 @@ async def test_user_flow_happy_path_creates_entry(
     assert result["data"] == {}
 
 
-async def test_options_flow_coerces_floats_to_ints(hass: HomeAssistant) -> None:
-    """NumberSelector returns floats; entry.options must hold ints.
 
-    ``message_store`` does ``int`` arithmetic on these values (FIFO
-    trim count, retention day delta) — a stray float would propagate
-    and could corrupt comparisons or storage on round-trip.
-    """
-    config_entry = MockConfigEntry(
-        domain=DOMAIN, title="MeshCore Chat", data={}, options={}
-    )
-    config_entry.add_to_hass(hass)
 
-    flow = config_flow.MeshCoreChatOptionsFlow()
-    flow.hass = hass
-    # OptionsFlow's ``_config_entry_id`` property returns ``self.handler``;
-    # that's how the framework links a fresh OptionsFlow back to its entry.
-    flow.handler = config_entry.entry_id
+def test_no_options_flow():
+    """Keep settings moved to the panel; the integration has no options form."""
+    from custom_components.meshcore_chat.config_flow import MeshCoreChatConfigFlow
 
-    # First call (no user_input) — show the form.
-    result = await flow.async_step_init()
-    assert result["type"] == FlowResultType.FORM
-
-    # Second call — NumberSelector hands us floats, expect ints back.
-    result = await flow.async_step_init(
-        user_input={
-            OPT_MAX_MESSAGES_PER_CONVERSATION: 250.0,
-            OPT_MESSAGE_RETENTION_DAYS: 30.0,
-        }
-    )
-    assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert result["data"] == {
-        OPT_MAX_MESSAGES_PER_CONVERSATION: 250,
-        OPT_MESSAGE_RETENTION_DAYS: 30,
-    }
-    numbers = {k: v for k, v in result["data"].items() if k != "storage"}
-    assert all(isinstance(v, int) for v in numbers.values()), (
-        "OptionsFlow must coerce NumberSelector floats to int — "
-        f"got types {[type(v).__name__ for v in numbers.values()]}"
+    assert not hasattr(MeshCoreChatConfigFlow, "async_get_options_flow") or (
+        MeshCoreChatConfigFlow.async_get_options_flow is config_entries_flow_default()
     )
 
 
-async def test_async_get_options_flow_returns_options_flow(
-    hass: HomeAssistant,
-) -> None:
-    """``async_get_options_flow`` returns a ``MeshCoreChatOptionsFlow`` instance."""
-    config_entry = MockConfigEntry(
-        domain=DOMAIN, title="MeshCore Chat", data={}, options={}
-    )
-    config_entry.add_to_hass(hass)
-    options_flow = config_flow.MeshCoreChatConfigFlow.async_get_options_flow(
-        config_entry
-    )
-    assert isinstance(options_flow, config_flow.MeshCoreChatOptionsFlow)
+def config_entries_flow_default():
+    from homeassistant.config_entries import ConfigFlow
+
+    return getattr(ConfigFlow, "async_get_options_flow", None)

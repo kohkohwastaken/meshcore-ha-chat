@@ -478,6 +478,9 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_search_stored_messages)
     websocket_api.async_register_command(hass, ws_get_messages_around)
     websocket_api.async_register_command(hass, ws_direct_hops)
+    websocket_api.async_register_command(hass, ws_storage_get)
+    websocket_api.async_register_command(hass, ws_storage_set)
+    websocket_api.async_register_command(hass, ws_storage_clear_chat)
 
     _LOGGER.debug("Registered MeshCore Chat WebSocket API commands")
 
@@ -5000,3 +5003,68 @@ async def ws_direct_hops(hass: HomeAssistant, connection: websocket_api.ActiveCo
     # A few thousand messages at most: quick, and it reads the live cached
     # copies, so it stays on the event loop rather than in a thread.
     connection.send_result(msg["id"], direct_hops(messages, contacts, since=msg["since"]))
+
+
+# ─── meshcore_chat/storage_* (how long messages are kept) ───────────
+
+
+def _retention(hass: HomeAssistant):
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        runtime = getattr(entry, "runtime_data", None)
+        if getattr(runtime, "retention", None) is not None:
+            return runtime.retention
+    return None
+
+
+@websocket_api.websocket_command({vol.Required("type"): "meshcore_chat/storage_get"})
+@websocket_api.async_response
+async def ws_storage_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Keep settings and what each chat holds. Any user can read; admins change."""
+    retention = _retention(hass)
+    if retention is None:
+        connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
+        return
+    out = await retention.overview()
+    out["admin"] = bool(connection.user and connection.user.is_admin)
+    connection.send_result(msg["id"], out)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "meshcore_chat/storage_set", vol.Required("settings"): dict}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_storage_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Save keep settings (admins). Refused if someone else saved since they were read."""
+    from . import storage_settings as ss
+
+    retention = _retention(hass)
+    if retention is None:
+        connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
+        return
+    try:
+        new = ss.validate(msg["settings"])
+    except vol.Invalid as ex:
+        connection.send_error(msg["id"], "invalid_format", str(ex))
+        return
+    try:
+        saved = await retention.async_save(new)
+    except ValueError:
+        connection.send_error(msg["id"], "conflict", "These settings were changed elsewhere. Reload and try again.")
+        return
+    connection.send_result(msg["id"], {"settings": saved})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "meshcore_chat/storage_clear_chat", vol.Required("entity_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_storage_clear_chat(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Delete every stored message in one chat (admins). The chat itself stays."""
+    store = _get_store(hass, None)
+    if store is None:
+        connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
+        return
+    existed = await store.delete_conversation(msg["entity_id"])
+    connection.send_result(msg["id"], {"cleared": existed})

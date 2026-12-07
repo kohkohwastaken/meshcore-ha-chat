@@ -199,3 +199,90 @@ def validate(raw: Any, prev: dict[str, Any] | None = None) -> dict[str, Any]:
         })
     allowed = [str(a)[:120] for a in (raw.get("allowed") or []) if isinstance(a, str) and a][-MAX_ALLOWED:]
     return {"mode": mode, "rules": rules, "allowed": allowed, "next_id": next_id, "rev": int((prev or {}).get("rev", 0)) + 1}
+
+
+# ─── Matching (same rules as frontend/src/utils/spam-filter.ts) ─────────────
+# Used to delete spam after a set time. Kept in step with the panel by
+# shared test cases (tests/fixtures/spam_cases.json), run on both sides.
+
+_regex_cache: dict[str, re.Pattern | None] = {}
+
+
+def _compile(src: str, flags: int = re.IGNORECASE) -> re.Pattern | None:
+    key = f"{flags}\0{src}"
+    if key not in _regex_cache:
+        try:
+            _regex_cache[key] = re.compile(src, flags)
+        except re.error:
+            _regex_cache[key] = None
+        if len(_regex_cache) > 500:
+            _regex_cache.pop(next(iter(_regex_cache)))
+    return _regex_cache[key]
+
+
+def cond_valid(c: dict) -> bool:
+    v = str(c.get("value") or "").strip()
+    if not v or _BAD_CHARS.search(v):
+        return False
+    if c.get("type") == "regex":
+        return not _RISKY.search(c["value"]) and _compile(c["value"]) is not None
+    if c.get("type") == "key":
+        return re.fullmatch(r"[0-9a-fA-F]{1,64}", v) is not None
+    return True
+
+
+def _cond_hits(c: dict, t: dict) -> bool:
+    v = str(c.get("value") or "").strip().lower()
+    text = t.get("text") or ""
+    kind = c.get("type")
+    if kind == "phrase":
+        if c.get("match") == "word":
+            # Letters, digits and _ count as part of a word, like the panel's [\p{L}\p{N}_].
+            p = _compile(rf"(?<![^\W]){re.escape(v)}(?![^\W])", re.IGNORECASE)
+            return bool(p and p.search(text))
+        return v in text.lower()
+    if kind == "regex":
+        p = _compile(c.get("value") or "")
+        return bool(p and p.search(text))
+    if kind == "name":
+        return (t.get("sender") or "").strip().lower() == v
+    if kind == "key":
+        key = t.get("key")
+        return bool(key) and str(key).lower().startswith(v)
+    return False
+
+
+def _node_hit(n: dict, t: dict) -> bool | None:
+    if n.get("kind") != "group":
+        if not cond_valid(n):
+            return None
+        hit = _cond_hits(n, t)
+        return not hit if n.get("not") else hit
+    results = [r for r in (_node_hit(c, t) for c in n.get("children") or []) if r is not None]
+    if not results:
+        return None
+    return all(results) if n.get("op") == "and" else any(results)
+
+
+def in_scope(scope: dict, t: dict) -> bool:
+    if scope.get("all"):
+        return True
+    if t.get("kind") in (scope.get("kinds") or []):
+        return True
+    return any(c.get("id") == t.get("chat_id") and c.get("kind") == t.get("kind") for c in scope.get("chats") or [])
+
+
+def is_spam(settings: dict, t: dict) -> bool:
+    """True when an enabled rule catches the message (and it isn't marked Not spam).
+
+    ``t``: id, chat_id, kind (channel|room|dm), text, sender, key, outgoing.
+    Ignores the display mode except "off", which turns the filter off.
+    """
+    if settings.get("mode") == "off" or t.get("outgoing"):
+        return False
+    if t.get("id") and t["id"] in set(settings.get("allowed") or []):
+        return False
+    for rule in settings.get("rules") or []:
+        if rule.get("on") and in_scope(rule.get("scope") or {}, t) and _node_hit(rule.get("root") or {}, t) is True:
+            return True
+    return False
