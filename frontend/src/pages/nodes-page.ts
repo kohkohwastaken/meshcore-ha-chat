@@ -117,13 +117,25 @@ export class NodesPage extends LitElement {
   /** Hops to draw: seen at least twice, and certain ones only unless guesses are on. */
   private _shownHops(): DirectHop[] | null {
     if (this._mapShows !== 'hops' || !this._hops) return null;
-    return this._hops.filter((h) => h.count >= 2 && (this._guessed || h.guessed * 2 <= h.count));
+    // The same array until its inputs change: the map redraws every line when it gets a new one.
+    const memo = this._hopsMemo;
+    if (memo && memo.hops === this._hops && memo.guessed === this._guessed) return memo.out;
+    const out = this._hops.filter((h) => h.count >= 2 && (this._guessed || h.guessed * 2 <= h.count));
+    this._hopsMemo = { hops: this._hops, guessed: this._guessed, out };
+    return out;
   }
+  private _hopsMemo: { hops: DirectHop[]; guessed: boolean; out: DirectHop[] } | null = null;
 
-  /** Map nodes after the "heard within" filter. */
+  /** Map nodes after the "heard within" filter (the same array until its inputs change). */
   private _heardMapContacts(): Contact[] {
-    return this._mapContacts.filter((c) => heardRecently(c.last_advert, this._heard));
+    const memo = this._heardMemo;
+    const since = heardSince();
+    if (memo && memo.list === this._mapContacts && memo.heard === this._heard && memo.since === since) return memo.out;
+    const out = this._mapContacts.filter((c) => heardRecently(c.last_advert, this._heard));
+    this._heardMemo = { list: this._mapContacts, heard: this._heard, since, out };
+    return out;
   }
+  private _heardMemo: { list: Contact[]; heard: HeardWithin; since: string; out: Contact[] } | null = null;
   /** Node to centre on and show a card for (set by "Show on map"). */
   @property({ attribute: false }) focusNode: Contact | null = null;
   private _focusedFor: Contact | null = null;

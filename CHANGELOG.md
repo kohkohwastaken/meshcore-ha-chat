@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.4
+
+- **Nodes map much less laggy, especially with direct hops on.** Every refresh of the panel (about once or twice a second, as Home Assistant updates) handed the map a newly built list of nodes and hops, so it redrew every node and every line each time. It now only redraws when something actually changes.
+
 ## 0.4.17-beta.3
 
 - **Node card on phones no longer covers the map.** Picking a node on a narrow screen now shows a one-line bar at the bottom of the map: name, type and, with direct hops on, how many hops it has. Tap it for the full details; ✕ closes it. Larger screens keep the full card.
