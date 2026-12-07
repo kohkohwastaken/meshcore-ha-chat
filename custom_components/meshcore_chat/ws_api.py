@@ -2769,7 +2769,7 @@ async def _verified_since(hass, coordinator, public_key: str, added: float) -> b
     for entity_id in list(store.get_message_index().keys()):
         if not entity_id.endswith(suffix):
             continue
-        for m in await store._load_for_search(entity_id):
+        for m in await store.load_all(entity_id):
             if not m.get("outgoing") and _to_epoch(m.get("timestamp")) > added:
                 return True
     return False
@@ -4125,7 +4125,7 @@ async def ws_search_stored_messages(
         else list(store.get_message_index().keys())
     )
     for eid in entities:
-        messages = await store._load_for_search(eid)
+        messages = await store.load_all(eid)
 
         # Resolve conversation name from HA entity state
         state = hass.states.get(eid)
@@ -4886,7 +4886,8 @@ async def ws_spam_filter_recent(hass, connection, msg):
     limit = msg["limit"]
     out: list[dict] = []
     for eid in list(store.get_message_index().keys()):
-        messages = await store._load_for_search(eid)  # noqa: SLF001
+        # Only the newest are needed; with SQLite a chat can be very large.
+        messages = await store.get_messages(eid, limit=max(limit * 3, 200))
         taken = 0
         for m in reversed(messages):
             if m.get("outgoing"):
@@ -4995,7 +4996,7 @@ async def ws_direct_hops(hass: HomeAssistant, connection: websocket_api.ActiveCo
         return
     messages: list[dict] = []
     for entity_id in list(store.get_message_index().keys()):
-        messages.extend(await store._load_for_search(entity_id))  # noqa: SLF001
+        messages.extend(await store.load_all(entity_id))
     # A few thousand messages at most: quick, and it reads the live cached
     # copies, so it stays on the event loop rather than in a thread.
     connection.send_result(msg["id"], direct_hops(messages, contacts, since=msg["since"]))

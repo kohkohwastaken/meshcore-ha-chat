@@ -2,6 +2,15 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.6
+
+- **Optional SQLite message storage (beta).** A new **Message storage** choice in the integration's options (Settings → Devices & Services → MeshCore Chat → Configure): *JSON files* (the default, unchanged) or *SQLite database*.
+  - With SQLite, every message is a row in one database, so a new message writes just that row and opening a chat reads only what's shown. Chats can hold up to **100,000 messages** (JSON stops at 5,000, as before).
+  - **Switching on** copies existing messages in, in the background, keeping the JSON files as a backup. Messages arriving during the copy are kept, and none are doubled.
+  - **Switching off** copies the newest messages of each chat (up to your limit, at most 5,000) back to JSON; the database is kept.
+  - In testing a 100,000-message chat stored a new message in about 2.5 ms, opened in 0.1 ms and searched in about 30 ms.
+- The spam filter's preview now reads only each chat's newest messages instead of whole chats.
+
 ## 0.4.17-beta.5
 
 - **Direct hops draw much faster.** Home Assistant's map makes its own data source and several layers for every line, so 400 hops meant over 1,000 map layers redrawn on every frame while panning. Hops are now drawn as one layer straight on the map (the solid ones and the dashed guessed ones), which roughly halved frame times in testing.

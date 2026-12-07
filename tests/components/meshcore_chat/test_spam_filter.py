@@ -133,7 +133,7 @@ async def test_ws_recent_skips_outgoing_and_sorts(hass):
         ],
         "binary_sensor.a_abc123_messages": [{"id": "3", "sender": "Sam", "text": "free btc", "timestamp": "2026-01-01T11:00:00"}],
     }
-    store._load_for_search = AsyncMock(side_effect=lambda eid: data[eid])
+    store.get_messages = AsyncMock(side_effect=lambda eid, limit=50: data[eid][-limit:])
     with patch.object(ws_api, "_get_store", return_value=store):
         conn = _Connection()
         await _call_ws(ws_api.ws_spam_filter_recent, hass, conn, {"id": 1, "limit": 500})

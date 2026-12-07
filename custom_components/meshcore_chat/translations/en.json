@@ -18,11 +18,13 @@
         "description": "Tune how long the message store retains conversation history. Changes take effect on the next message save and at the next Home Assistant restart.",
         "data": {
           "max_messages_per_conversation": "Max messages per conversation",
-          "message_retention_days": "Message retention (days)"
+          "message_retention_days": "Message retention (days)",
+          "storage": "Message storage"
         },
         "data_description": {
-          "max_messages_per_conversation": "When a conversation exceeds this number, the oldest messages are trimmed first. Range: 50 – 5000. Default: 500.",
-          "message_retention_days": "Messages older than this are pruned at startup and during periodic cleanup. Range: 1 – 365. Default: 90."
+          "max_messages_per_conversation": "When a chat exceeds this number, the oldest messages are removed first. Range: 50 – 100,000; the JSON store stops at 5,000. Default: 500.",
+          "message_retention_days": "Messages older than this are pruned at startup and during periodic cleanup. Range: 1 – 365. Default: 90.",
+          "storage": "JSON keeps each chat in its own file (simple; up to 5,000 messages per chat). SQLite keeps all messages in one database, which handles far more (up to 100,000 per chat). Switching to SQLite copies your messages in and keeps the JSON files as a backup; switching back copies the newest messages back to JSON."
         }
       }
     }
@@ -71,6 +73,14 @@
     },
     "verify_failed": {
       "message": "The new identity did not take effect on the device. The device's identity may be unchanged."
+    }
+  },
+  "selector": {
+    "storage": {
+      "options": {
+        "json": "JSON files (default)",
+        "sqlite": "SQLite database"
+      }
     }
   }
 }

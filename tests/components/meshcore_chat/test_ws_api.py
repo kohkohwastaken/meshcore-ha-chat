@@ -205,7 +205,7 @@ def companion_entry(hass: HomeAssistant) -> MockConfigEntry:
     store = MagicMock()
     store.get_message_index = MagicMock(return_value={})
     store.get_messages = AsyncMock(return_value=[])
-    store._load_for_search = AsyncMock(return_value=[])
+    store.load_all = AsyncMock(return_value=[])
     entry.runtime_data = MeshCoreChatRuntimeData(store=store)
     return entry
 
@@ -2969,7 +2969,7 @@ async def test_ws_search_stored_messages_happy(
     companion_entry.runtime_data.store.get_message_index = MagicMock(
         return_value={"binary_sensor.x": {}}
     )
-    companion_entry.runtime_data.store._load_for_search = AsyncMock(
+    companion_entry.runtime_data.store.load_all = AsyncMock(
         return_value=[
             {"id": "1", "text": "hello world", "sender": "Alice", "timestamp": "t1"},
             {"id": "2", "text": "needle here", "sender": "Bob", "timestamp": "t2"},
@@ -4177,7 +4177,7 @@ async def test_ws_get_unverified_contacts_dm_verifies(hass: HomeAssistant, compa
     store = companion_entry.runtime_data.store
     eid = f"binary_sensor.meshcore_abc123_{key[:6]}_messages"
     store.get_message_index = MagicMock(return_value={eid: {}})
-    store._load_for_search = AsyncMock(return_value=[{"outgoing": False, "timestamp": _time.time() - 60}])
+    store.load_all = AsyncMock(return_value=[{"outgoing": False, "timestamp": _time.time() - 60}])
     with patch.object(ws_api, "_get_coordinator", return_value=coordinator):
         conn = _Connection()
         await _call_ws(ws_api.ws_get_unverified_contacts, hass, conn, {"id": 1})

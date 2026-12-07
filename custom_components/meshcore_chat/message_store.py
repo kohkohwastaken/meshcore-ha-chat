@@ -36,6 +36,7 @@ from homeassistant.helpers.storage import Store
 from .const import (
     DEFAULT_MAX_MESSAGES_PER_CONVERSATION,
     DEFAULT_MESSAGE_RETENTION_DAYS,
+    JSON_MAX_MESSAGES,
     MESSAGE_STORE_IDLE_EVICTION_SECONDS,
     MESSAGE_STORE_SAVE_DELAY_SECONDS,
     OPT_MAX_MESSAGES_PER_CONVERSATION,
@@ -263,6 +264,10 @@ class MessageStore:
             self._schedule_eviction()
             return messages
 
+    async def load_all(self, entity_id: str) -> list[dict]:
+        """Every stored message of a chat, oldest first (read-only use)."""
+        return list(await self._load_for_search(entity_id))
+
     async def _load_for_search(self, entity_id: str) -> list[dict]:
         """Load a conversation for read-only search without caching.
 
@@ -318,6 +323,9 @@ class MessageStore:
             OPT_MAX_MESSAGES_PER_CONVERSATION,
             DEFAULT_MAX_MESSAGES_PER_CONVERSATION,
         )
+        # The JSON store tops out at JSON_MAX_MESSAGES even if a larger cap
+        # was set for SQLite.
+        max_per_conv = min(int(max_per_conv), JSON_MAX_MESSAGES)
         if len(messages) > max_per_conv:
             messages[:] = messages[-max_per_conv:]
 

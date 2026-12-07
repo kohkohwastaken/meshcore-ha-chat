@@ -131,7 +131,7 @@ For walkthroughs of common tasks and things worth knowing (radio reboots, renami
 
 ## Known limitations
 
-- **Message history isn't a permanent log.** By default it keeps 90 days and up to 500 messages per conversation. Change this in Settings → Devices & Services → MeshCore Chat → Configure.
+- **Message history isn't a permanent log.** By default it keeps 90 days and up to 500 messages per conversation. Change this in Settings → Devices & Services → MeshCore Chat → Configure. For much longer history, switch **Message storage** to **SQLite** there (up to 100,000 messages per chat; beta).
 - **Reactions and replies aren't part of MeshCore itself.** They're text conventions between apps, so an app that doesn't know them shows them as ordinary messages.
 - **Discover traces don't always come back** on long routes. If one fails, pick the repeaters yourself or enter the path.
 - **The spam filter hides messages in the chat only.** Unread counts and the chat list's last-message preview still include blocked messages.
