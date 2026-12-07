@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.16
+
+- **Security fix:** node names in a message's **Route** map tooltips weren't HTML-escaped (since 0.4.11). Home Assistant's map renders those tooltips as HTML, so a node advertising a crafted name could inject HTML or script into the panel when you hovered its point on the route. Names are now escaped, with tests using hostile names. Everyone on 0.4.11–0.4.15 should update. The rest of the panel was checked for the same pattern: marker labels, links and messages were already safe.
+
 ## 0.4.15
 
 Full release of the 0.4.15 betas (beta.1 to beta.14). Highlights:

@@ -21,6 +21,12 @@ Use GitHub's private vulnerability reporting:
 
 You can expect an acknowledgement **within 7 days**. Once a report is confirmed, a fix is coordinated and released before the details are disclosed publicly, and your contribution is credited if you would like.
 
+## Fixed issues
+
+| Fixed in | Issue |
+| -------- | ----- |
+| 0.4.16 | Node names shown in a message's **Route** map tooltip were not HTML-escaped (0.4.11–0.4.15). A node advertising a crafted name could inject HTML or script into the panel for anyone who hovered its point on that route. Found while reviewing a similar issue (CVE-2026-45323) in another MeshCore panel. Update to 0.4.16 or later. |
+
 ## Scope
 
 MeshCore Chat is a companion integration that runs inside Home Assistant. It adds a chat panel and a message store on top of the core [`meshcore`](https://github.com/meshcore-dev/meshcore-ha) integration, which owns the radio link.

@@ -58,8 +58,16 @@ export function usePointTooltips(map: HaMapElement): void {
   const m = map as HaMapElement & { _computePathTooltip?: (path: unknown, point: { tooltip?: string }) => string; _mcTooltips?: boolean };
   if (m._mcTooltips || typeof m._computePathTooltip !== 'function') return;
   const original = m._computePathTooltip.bind(m);
-  m._computePathTooltip = (path, point) => point?.tooltip ?? original(path, point);
+  // Home Assistant renders this as HTML (its own version escapes the name and
+  // adds a <br>). Ours carries node names from the mesh, which anyone in
+  // radio range chooses, so it must be escaped: never pass it through raw.
+  m._computePathTooltip = (path, point) => (point?.tooltip !== undefined ? escapeHtml(point.tooltip) : original(path, point));
   m._mcTooltips = true;
+}
+
+/** Text → safe to put inside HTML (content or a quoted attribute). */
+export function escapeHtml(text: unknown): string {
+  return String(text ?? '').replace(/[&<>"'`]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]!));
 }
 
 /** Single node markers, smaller than Home Assistant's default 48px so groups stand out. */
