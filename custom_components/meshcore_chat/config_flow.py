@@ -22,9 +22,6 @@ from homeassistant.config_entries import ConfigEntry, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.selector import (
-    SelectSelector,
-    SelectSelectorConfig,
-    SelectSelectorMode,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -32,10 +29,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
 from .const import (
-    OPT_STORAGE,
     SQLITE_MAX_MESSAGES,
-    STORAGE_JSON,
-    STORAGE_SQLITE,
     DEFAULT_MAX_MESSAGES_PER_CONVERSATION,
     DEFAULT_MESSAGE_RETENTION_DAYS,
     OPT_MAX_MESSAGES_PER_CONVERSATION,
@@ -105,23 +99,12 @@ class MeshCoreChatOptionsFlow(OptionsFlow):
                 OPT_MESSAGE_RETENTION_DAYS: int(
                     user_input[OPT_MESSAGE_RETENTION_DAYS]
                 ),
-                OPT_STORAGE: user_input.get(OPT_STORAGE, STORAGE_JSON),
             }
             return self.async_create_entry(title="", data=cleaned)
 
         current = self.config_entry.options
         schema = vol.Schema(
             {
-                vol.Required(
-                    OPT_STORAGE,
-                    default=current.get(OPT_STORAGE, STORAGE_JSON),
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=[STORAGE_JSON, STORAGE_SQLITE],
-                        translation_key="storage",
-                        mode=SelectSelectorMode.LIST,
-                    ),
-                ),
                 vol.Required(
                     OPT_MAX_MESSAGES_PER_CONVERSATION,
                     default=current.get(

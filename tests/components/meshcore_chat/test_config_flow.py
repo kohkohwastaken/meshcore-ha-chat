@@ -134,7 +134,6 @@ async def test_options_flow_coerces_floats_to_ints(hass: HomeAssistant) -> None:
     assert result["data"] == {
         OPT_MAX_MESSAGES_PER_CONVERSATION: 250,
         OPT_MESSAGE_RETENTION_DAYS: 30,
-        "storage": "json",
     }
     numbers = {k: v for k, v in result["data"].items() if k != "storage"}
     assert all(isinstance(v, int) for v in numbers.values()), (

@@ -231,15 +231,11 @@ To add or remove managed devices, or set their passwords, use the core MeshCore 
 
 ## Message history
 
-Three settings live in Home Assistant's options rather than the panel: **Settings → Devices & Services → MeshCore Chat → Configure**.
+Two settings live in Home Assistant's options rather than the panel: **Settings → Devices & Services → MeshCore Chat → Configure**.
 
-- **Message storage** (beta): **JSON files** (the default) or **SQLite database**.
-  - JSON keeps each chat in its own file. It's simple, but the whole file is rewritten on every new message, so it stops at 5,000 messages per chat.
-  - SQLite keeps every message in one database file (`.storage/meshcore_chat.<entry>.messages.db`). New messages are added on their own, so chats can hold up to 100,000 messages.
-  - **Switching to SQLite** copies your existing messages in, in the background, and leaves the JSON files as a backup. Messages that arrive while it copies are kept; nothing is doubled.
-  - **Switching back to JSON** copies the newest messages of each chat (up to your limit, at most 5,000) back to JSON. The database file is kept, so switching on again brings the older ones back.
+Messages are kept in one SQLite database, `.storage/meshcore_chat.<entry>.messages.db` (backed up with the rest of Home Assistant). Versions before 0.4.17 kept each chat in its own JSON file; the first start after updating copies those chats into the database in the background and leaves the JSON files untouched as a backup. Once you're happy everything is there, you can delete the old `meshcore_chat.<entry>.msgs.*` files from `.storage`.
 
-- **Max messages per conversation**: default 500 (50–100,000; JSON stops at 5,000). Older ones drop off as new ones arrive.
+- **Max messages per conversation**: default 500 (50–100,000), counted separately for each channel, DM and room. Older ones drop off as new ones arrive.
 - **Message retention days**: default 90 (1–365). Older messages are removed when Home Assistant restarts.
 
 ---

@@ -10,13 +10,10 @@ All database work runs on one dedicated thread (SQLite connections are not
 safe to share across threads), so calls never block the event loop and
 never run at the same time.
 
-Switching between stores:
-  * JSON → SQLite: existing JSON chats are copied in (``import_json``); the
-    JSON files are left untouched as a backup. Messages that arrive during
-    the copy are safe: rows are keyed by (chat, message id), so the copy
-    skips anything already stored.
-  * SQLite → JSON: the newest messages of each chat, up to the JSON limit,
-    are written back (``export_json``); the database file is kept.
+Upgrading: chats saved by earlier versions as JSON files are copied in
+once (``import_json``); the JSON files are left untouched as a backup.
+Messages that arrive during the copy are safe: rows are keyed by (chat,
+message id), so the copy skips anything already stored.
 """
 from __future__ import annotations
 
@@ -511,23 +508,6 @@ class SqliteMessageStore(MessageStore):
             added += await self._run(w)
         await self._save_index()
         return added
-
-    async def export_json(self, target: MessageStore, limit: int) -> int:
-        """Write the newest ``limit`` messages of every chat to the JSON store. Returns chats written."""
-        chats = await self._run(lambda db: [e for (e,) in db.execute("SELECT DISTINCT entity_id FROM messages").fetchall()])
-        for entity_id in chats:
-            rows = await self.get_messages(entity_id, limit=limit)
-            await target._store_for(entity_id).async_save(rows)
-            n = rows[-1] if rows else {}
-            target._message_index[entity_id] = {
-                "message_count": len(rows),
-                "last_message_ts": n.get("timestamp", ""),
-                "last_sender": n.get("sender", ""),
-                "last_preview": (n.get("text", "") or "")[:80],
-                "last_outgoing": bool(n.get("outgoing", False)),
-            }
-        await target._save_index()
-        return len(chats)
 
 
 __all__ = ["SqliteMessageStore", "db_path"]

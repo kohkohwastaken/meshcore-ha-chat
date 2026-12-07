@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.7
+
+- **SQLite is now the only message store.** The JSON store and the **Message storage** option are gone.
+  - **Your chats are kept:** on the first start after updating, chats saved as JSON files are copied into the database in the background, and the JSON files are left untouched as a backup. Messages arriving during the copy are kept and none are doubled. If you'd already switched to SQLite, nothing is copied again.
+  - **Max messages per conversation** goes up to 100,000, counted separately for each channel, DM and room.
+
 ## 0.4.17-beta.6
 
 - **Optional SQLite message storage (beta).** A new **Message storage** choice in the integration's options (Settings → Devices & Services → MeshCore Chat → Configure): *JSON files* (the default, unchanged) or *SQLite database*.

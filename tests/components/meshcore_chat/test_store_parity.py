@@ -171,20 +171,6 @@ async def test_copy_in_keeps_json_and_skips_duplicates(hass, entry, tmp_path):
     await js.async_unload()
 
 
-async def test_copy_back_writes_newest_up_to_limit(hass, entry, tmp_path):
-    db = SqliteMessageStore(hass, entry, tmp_path / "m.db")
-    await db.async_load_index()
-    for i in range(1, 11):
-        await db.store_message(CH, msg(i))
-    js = MessageStore(hass, entry)
-    await js.async_load_index()
-    assert await db.export_json(js, limit=4) == 1
-    assert ids(await js.load_all(CH)) == ["m7", "m8", "m9", "m10"]
-    assert js.get_message_index()[CH]["message_count"] == 4
-    await db.async_unload()
-    await js.async_unload()
-
-
 async def test_json_store_stays_within_its_limit(hass, entry):
     hass.config_entries.async_update_entry(entry, options={OPT_MAX_MESSAGES_PER_CONVERSATION: 100000})
     js = MessageStore(hass, entry)
@@ -198,7 +184,7 @@ async def test_json_store_stays_within_its_limit(hass, entry):
     await js.async_unload()
 
 
-async def test_switching_on_and_off_at_setup(hass, entry):
+async def test_upgrade_copies_json_chats_in_once(hass, entry):
     from custom_components.meshcore_chat import _async_open_store
     from custom_components.meshcore_chat.sqlite_store import db_path
 
@@ -212,26 +198,19 @@ async def test_switching_on_and_off_at_setup(hass, entry):
     await js.flush()
     await js.async_unload()
 
-    # On: copied in (in the background), JSON kept.
-    hass.config_entries.async_update_entry(entry, options={"storage": "sqlite"})
     db = await _async_open_store(hass, entry)
     assert isinstance(db, SqliteMessageStore)
+    await db.store_message(CH, msg(4))  # arrives while copying
     await hass.async_block_till_done()
-    assert ids(await db.load_all(CH)) == ["m1", "m2", "m3"]
+    assert ids(await db.load_all(CH)) == ["m1", "m2", "m3", "m4"]
     assert await db.get_meta("active") == "1"
-    await db.store_message(CH, msg(4))
     await db.async_unload()
 
-    # Off: newest copied back to JSON, database kept.
-    hass.config_entries.async_update_entry(entry, options={"storage": "json"})
-    back = await _async_open_store(hass, entry)
-    assert type(back) is MessageStore
-    assert ids(await back.load_all(CH)) == ["m1", "m2", "m3", "m4"]
-    assert db_path(hass, entry.entry_id).exists()
-    await back.async_unload()
-
-    # On again: nothing doubled.
-    hass.config_entries.async_update_entry(entry, options={"storage": "sqlite"})
+    # JSON kept as a backup, and not copied again on the next start.
+    js2 = MessageStore(hass, entry)
+    await js2.async_load_index()
+    assert ids(await js2.load_all(CH)) == ["m1", "m2", "m3"]
+    await js2.async_unload()
     again = await _async_open_store(hass, entry)
     await hass.async_block_till_done()
     assert ids(await again.load_all(CH)) == ["m1", "m2", "m3", "m4"]

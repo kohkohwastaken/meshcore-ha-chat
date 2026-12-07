@@ -61,11 +61,8 @@ MESSAGE_STORE_IDLE_EVICTION_SECONDS: Final = 300  # 5 minutes
 # Config-entry option keys (read from entry.options with the defaults above).
 OPT_MAX_MESSAGES_PER_CONVERSATION: Final = "max_messages_per_conversation"
 OPT_MESSAGE_RETENTION_DAYS: Final = "message_retention_days"
-# Where messages are kept: "json" (one file per chat, the default) or "sqlite".
-OPT_STORAGE: Final = "storage"
-STORAGE_JSON: Final = "json"
-STORAGE_SQLITE: Final = "sqlite"
-# Most messages per chat each store allows.
+# Most messages per chat. JSON_MAX_MESSAGES applies only to the old JSON
+# store, now used just to read chats saved by earlier versions.
 JSON_MAX_MESSAGES: Final = 5000
 SQLITE_MAX_MESSAGES: Final = 100000
 

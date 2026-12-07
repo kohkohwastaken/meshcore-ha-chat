@@ -37,18 +37,12 @@ from homeassistant.helpers import issue_registry as ir
 
 from .channel_scopes import ChannelScopeStore
 from .const import (
-    DEFAULT_MAX_MESSAGES_PER_CONVERSATION,
     DOMAIN,
     EVENT_MESHCORE_CONNECTED,
     EVENT_MESHCORE_DELIVERY_UPDATE,
     EVENT_MESHCORE_DISCONNECTED,
     EVENT_MESHCORE_MESSAGE,
-    JSON_MAX_MESSAGES,
     MESHCORE_DOMAIN,
-    OPT_MAX_MESSAGES_PER_CONVERSATION,
-    OPT_STORAGE,
-    STORAGE_JSON,
-    STORAGE_SQLITE,
 )
 from .message_store import MessageStore
 from .panel import async_register_panel, async_remove_panel
@@ -681,53 +675,32 @@ def _resolve_store(hass: HomeAssistant, entry_id: str) -> MessageStore | None:
 
 
 async def _async_open_store(hass: HomeAssistant, entry: MeshCoreChatConfigEntry) -> MessageStore:
-    """Open the message store the options ask for, moving messages across when it changed.
+    """Open the SQLite message store, copying in any older JSON chats once.
 
-    JSON → SQLite: the JSON chats are copied into the database in the
-    background, keeping the JSON files as a backup. Messages arriving
-    meanwhile are stored straight into the database; the copy skips any
-    already there, so none are lost or doubled.
-
-    SQLite → JSON: the newest messages of each chat (up to the JSON limit)
-    are written back to JSON before the store opens. The database is kept.
+    Earlier versions kept each chat in its own JSON file. The first time the
+    database opens, those chats are copied in, in the background, and the
+    JSON files are left untouched as a backup. Messages arriving meanwhile
+    go straight into the database; the copy skips any already there, so
+    none are lost or doubled. If the copy fails it retries on next start.
     """
-    from .sqlite_store import SqliteMessageStore, db_path
+    from .sqlite_store import SqliteMessageStore
 
-    want_sqlite = entry.options.get(OPT_STORAGE, STORAGE_JSON) == STORAGE_SQLITE
-    if want_sqlite:
-        store: MessageStore = SqliteMessageStore(hass, entry)
-        await store.async_load_index()
-        if await store.get_meta("active") != "1":
-            json_store = MessageStore(hass, entry)
-            await json_store.async_load_index()
-
-            async def _copy_in() -> None:
-                try:
-                    added = await store.import_json(json_store)
-                    await store.set_meta("active", "1")
-                    _LOGGER.info("MeshCore Chat: copied %d messages into the SQLite store (JSON files kept)", added)
-                except Exception:  # pragma: no cover - defensive
-                    _LOGGER.exception("MeshCore Chat: copying messages into SQLite failed; it will retry on next start")
-
-            entry.async_create_background_task(hass, _copy_in(), "meshcore_chat copy messages into SQLite")
-        return store
-
-    store = MessageStore(hass, entry)
+    store = SqliteMessageStore(hass, entry)
     await store.async_load_index()
-    path = db_path(hass, entry.entry_id)
-    if await hass.async_add_executor_job(path.exists):
-        db = SqliteMessageStore(hass, entry, path)
-        try:
-            if await db.get_meta("active") == "1":
-                limit = min(
-                    int(entry.options.get(OPT_MAX_MESSAGES_PER_CONVERSATION, DEFAULT_MAX_MESSAGES_PER_CONVERSATION)),
-                    JSON_MAX_MESSAGES,
-                )
-                chats = await db.export_json(store, limit)
-                await db.set_meta("active", "0")
-                _LOGGER.info("MeshCore Chat: copied %d chats back from SQLite to JSON (database kept)", chats)
-        finally:
-            await db.async_unload()
+    if await store.get_meta("active") != "1":
+        json_store = MessageStore(hass, entry)
+        await json_store.async_load_index()
+
+        async def _copy_in() -> None:
+            try:
+                added = await store.import_json(json_store)
+                await store.set_meta("active", "1")
+                if added:
+                    _LOGGER.info("MeshCore Chat: copied %d messages from the old JSON files into the database (JSON files kept as a backup)", added)
+            except Exception:  # pragma: no cover - defensive
+                _LOGGER.exception("MeshCore Chat: copying old JSON messages into the database failed; it will retry on next start")
+
+        entry.async_create_background_task(hass, _copy_in(), "meshcore_chat copy JSON messages into the database")
     return store
 
 
@@ -744,12 +717,6 @@ async def _async_options_updated(
     """
     store = _resolve_store(hass, entry.entry_id)
     if store is None:
-        return
-    from .sqlite_store import SqliteMessageStore
-
-    # A different storage choice needs the store re-opened (and messages moved).
-    if isinstance(store, SqliteMessageStore) != (entry.options.get(OPT_STORAGE, STORAGE_JSON) == STORAGE_SQLITE):
-        hass.config_entries.async_schedule_reload(entry.entry_id)
         return
     try:
         await store.cleanup_old_messages()
