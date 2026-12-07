@@ -8,7 +8,25 @@ import {
 } from '../utils/ha-map';
 
 /** At most this many hops are drawn, the most used first. */
-const MAX_HOPS = 400;
+const MAX_HOPS = 600;
+/** Without direct map access, HA's own (much slower) paths are used for at most this many. */
+const FALLBACK_HOPS = 120;
+const HOP_SOURCE = 'meshcore-chat-hops';
+const HOP_LAYER = 'meshcore-chat-hops';
+const HOP_GUESS_LAYER = 'meshcore-chat-hops-guessed';
+
+type GeoJSON = { type: 'FeatureCollection'; features: unknown[] };
+interface GlEvent { point: { x: number; y: number }; features?: Array<{ properties?: Record<string, unknown> }> }
+/** The few MapLibre calls used for hop lines. */
+interface GlMap {
+  addSource(id: string, src: unknown): void;
+  getSource(id: string): unknown;
+  addLayer(layer: unknown): void;
+  getLayer(id: string): unknown;
+  isStyleLoaded?(): boolean;
+  getCanvas(): HTMLCanvasElement;
+  on(type: string, layerOrFn: unknown, fn?: unknown): void;
+}
 
 /** Line colour for a hop: stronger the more it's used; amber when one end was guessed. */
 export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean): string {
@@ -80,6 +98,18 @@ export class NodesMap extends LitElement {
       flex-direction: column;
       flex: 1;
       min-height: 0;
+    }
+    .hop-tip {
+      position: absolute;
+      z-index: 600;
+      max-width: 260px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--card-background-color, #1c1c1c);
+      color: var(--primary-text-color);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      font-size: 12px;
+      pointer-events: none;
     }
     .wrap {
       position: relative;
@@ -171,14 +201,25 @@ export class NodesMap extends LitElement {
 
   /** Hops drawn last time (after limits and positions). */
   @state() private _hopsDrawn = 0;
+  /** Hover/tap label for a hop line. */
+  @state() private _tip: { x: number; y: number; text: string } | null = null;
+  private _hopData: GeoJSON | null = null;
+  private _glHooked = new WeakSet<object>();
+  private _glWait = 0;
+  private _glTimer?: number;
+
+  /**
+   * The MapLibre map inside HA's ha-map, when it uses one. ha-map's own paths
+   * make two sources and several layers per line, which gets very slow with
+   * hundreds of hops, so hops are drawn as one layer straight on the map.
+   */
+  private _gl(map: HaMapElement): GlMap | null {
+    const gl = (map as unknown as { _engine?: { _map?: GlMap } })._engine?._map;
+    return gl && typeof gl.addSource === 'function' && typeof gl.getSource === 'function' ? gl : null;
+  }
 
   /** Lines between nodes heard passing messages straight to each other. */
   private _drawHops(map: HaMapElement) {
-    if (!this.hops) {
-      if (map.paths?.length) map.paths = [];
-      this._hopsDrawn = 0;
-      return;
-    }
     const where = new Map<string, { lat: number; lon: number; name: string }>();
     for (const p of this._placed()) {
       const id = String(p.node.public_key ?? '').toLowerCase().slice(0, 12);
@@ -186,22 +227,90 @@ export class NodesMap extends LitElement {
     }
     if (this.home) where.set('self', { ...this.home, name: 'Your radio' });
     const sel = String(this.selected?.public_key ?? '').toLowerCase().slice(0, 12);
-    const drawable = this.hops.filter((h) => where.has(h.a) && where.has(h.b)).slice(0, MAX_HOPS);
+    const drawable = (this.hops ?? []).filter((h) => where.has(h.a) && where.has(h.b)).slice(0, MAX_HOPS);
     const max = Math.max(1, ...drawable.map((h) => h.count));
     // Weakest first, so the busiest (and the selected node's) end up on top.
     const ordered = drawable.slice().reverse().sort((x, y) => Number(x.a === sel || x.b === sel) - Number(y.a === sel || y.b === sel));
-    map.paths = ordered.map((h) => {
+    const lines = ordered.map((h) => {
       const a = where.get(h.a)!;
       const b = where.get(h.b)!;
       const on = !!sel && (h.a === sel || h.b === sel);
       const guessed = h.guessed * 2 > h.count;
-      const tip = `${a.name} ⇄ ${b.name}: ${h.count} message${h.count === 1 ? '' : 's'} passed straight between them${guessed ? ' (one end guessed)' : ''}`;
+      const t = Math.log1p(h.count) / Math.log1p(max);
       return {
-        points: [{ point: [a.lat, a.lon] as [number, number], tooltip: tip }, { point: [b.lat, b.lon] as [number, number], tooltip: tip }],
-        color: hopColour(Math.log1p(h.count) / Math.log1p(max), guessed, !!sel && !on, on),
+        a, b, guessed,
+        colour: hopColour(t, guessed, !!sel && !on, on),
+        width: (1 + 4 * t) + (on ? 1.5 : 0),
+        tip: `${a.name} ⇄ ${b.name}: ${h.count} message${h.count === 1 ? '' : 's'} passed straight between them${guessed ? ' (one end guessed)' : ''}`,
       };
     });
     this._hopsDrawn = drawable.length;
+
+    const gl = this._gl(map);
+    const leaflet = !!(map as unknown as { _forceLeaflet?: boolean })._forceLeaflet;
+    if (!gl && !leaflet && this.hops && this._glWait < 40) {
+      // The MapLibre map starts a moment after ha-map: wait for it rather than using slow paths.
+      this._glWait++;
+      clearTimeout(this._glTimer);
+      this._glTimer = window.setTimeout(() => this._drawHops(map), 250);
+      return;
+    }
+    if (!gl) {
+      // Fallback (e.g. the Leaflet map): HA's own paths, kept few as each is costly.
+      map.paths = lines.slice(-FALLBACK_HOPS).map((l) => ({
+        points: [{ point: [l.a.lat, l.a.lon] as [number, number], tooltip: l.tip }, { point: [l.b.lat, l.b.lon] as [number, number], tooltip: l.tip }],
+        color: l.colour,
+      }));
+      return;
+    }
+    if (map.paths?.length) map.paths = [];
+    this._hopData = {
+      type: 'FeatureCollection',
+      features: lines.map((l) => ({
+        type: 'Feature',
+        properties: { c: l.colour, w: l.width, g: l.guessed ? 1 : 0, tip: l.tip },
+        geometry: { type: 'LineString', coordinates: [[l.a.lon, l.a.lat], [l.b.lon, l.b.lat]] },
+      })),
+    };
+    this._applyHops(gl);
+    if (!this._glHooked.has(gl)) {
+      this._glHooked.add(gl);
+      // A theme or style change drops our layers: put them back.
+      gl.on('styledata', () => this._applyHops(gl));
+      for (const id of [HOP_LAYER, HOP_GUESS_LAYER]) {
+        const show = (e: GlEvent) => {
+          const f = e.features?.[0];
+          this._tip = f ? { x: e.point.x, y: e.point.y, text: String(f.properties?.tip ?? '') } : null;
+          gl.getCanvas().style.cursor = 'pointer';
+        };
+        gl.on('mousemove', id, show);
+        gl.on('click', id, show);
+        gl.on('mouseleave', id, () => { this._tip = null; gl.getCanvas().style.cursor = ''; });
+      }
+      gl.on('movestart', () => { this._tip = null; });
+    }
+  }
+
+  private _applyHops(gl: GlMap) {
+    const data = this._hopData ?? { type: 'FeatureCollection', features: [] };
+    try {
+      const src = gl.getSource(HOP_SOURCE) as { setData?: (d: unknown) => void } | undefined;
+      if (src?.setData) src.setData(data);
+      else {
+        if (!gl.isStyleLoaded?.()) return;
+        gl.addSource(HOP_SOURCE, { type: 'geojson', data });
+      }
+      if (!gl.getLayer(HOP_LAYER)) {
+        gl.addLayer({ id: HOP_LAYER, type: 'line', source: HOP_SOURCE, filter: ['==', ['get', 'g'], 0],
+          layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } });
+      }
+      if (!gl.getLayer(HOP_GUESS_LAYER)) {
+        gl.addLayer({ id: HOP_GUESS_LAYER, type: 'line', source: HOP_SOURCE, filter: ['==', ['get', 'g'], 1],
+          paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2] } });
+      }
+    } catch {
+      /* the map is being rebuilt; the next styledata event retries */
+    }
   }
 
   private _afterMoveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -218,6 +327,7 @@ export class NodesMap extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    clearTimeout(this._glTimer);
     if (this._afterMoveTimer) clearTimeout(this._afterMoveTimer);
     this._afterMoveTimer = null;
   }
@@ -340,6 +450,7 @@ export class NodesMap extends LitElement {
       <div class="wrap" @hass-more-info=${this._onMoreInfo}
         @pointerup=${this._onMapMoved} @wheel=${this._onMapMoved} @touchend=${this._onMapMoved}>
         <ha-map></ha-map>
+        ${this._tip ? html`<div class="hop-tip" style="left:${this._tip.x + 12}px;top:${this._tip.y + 12}px">${this._tip.text}</div>` : nothing}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${() => this._fit()}>⤢</button>
           <button class="groups ${this._groups ? 'on' : ''}" aria-pressed=${this._groups}

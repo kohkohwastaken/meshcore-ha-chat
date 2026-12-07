@@ -2,6 +2,13 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.5
+
+- **Direct hops draw much faster.** Home Assistant's map makes its own data source and several layers for every line, so 400 hops meant over 1,000 map layers redrawn on every frame while panning. Hops are now drawn as one layer straight on the map (the solid ones and the dashed guessed ones), which roughly halved frame times in testing.
+  - Busier hops are drawn **thicker** as well as stronger, and guessed hops are **dashed** again, as in the demo.
+  - Hover a line (or tap it on a phone) for the two nodes and how many messages passed between them.
+  - If the map can't be reached that way (Home Assistant's older Leaflet map), it falls back to the old drawing, limited to the 120 busiest hops.
+
 ## 0.4.17-beta.4
 
 - **Nodes map much less laggy, especially with direct hops on.** Every refresh of the panel (about once or twice a second, as Home Assistant updates) handed the map a newly built list of nodes and hops, so it redrew every node and every line each time. It now only redraws when something actually changes.
