@@ -12,6 +12,7 @@ import { html, render } from 'lit';
 // controller's `requestMarkRead` — but the export is kept in the
 // mock factory since other consumers of '../api' may reference it.
 vi.mock('../src/api', () => ({
+  favKey: (c: any) => ('pubkey_prefix' in c ? `c:${c.pubkey_prefix}` : `ch:${c.channel_idx}`),
   markConversationRead: vi.fn(async () => ({ success: true })),
   sendDirectMessage: vi.fn(async () => undefined),
   sendChannelMessage: vi.fn(async () => undefined),

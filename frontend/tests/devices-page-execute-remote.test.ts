@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // other helpers. Each test below replaces the executeRemote mock with
 // its scenario-specific return value.
 vi.mock('../src/api', () => ({
+  favKey: (c: any) => ('pubkey_prefix' in c ? `c:${c.pubkey_prefix}` : `ch:${c.channel_idx}`),
   executeRemote: vi.fn(),
   getManagedDevices: vi.fn(async () => ({ repeaters: [], clients: [] })),
   getNeighbors: vi.fn(async () => []),

@@ -15,6 +15,7 @@ const mockGetFloodScopes = vi.fn(
   async (..._args: unknown[]): Promise<FloodScopes> => ({ scopes: [], global: false }),
 );
 vi.mock('../src/api', () => ({
+  favKey: (c: any) => ('pubkey_prefix' in c ? `c:${c.pubkey_prefix}` : `ch:${c.channel_idx}`),
   setChannel: (...args: unknown[]) => mockSetChannel(...args),
   getFloodScopes: (...args: unknown[]) => mockGetFloodScopes(...args),
 }));

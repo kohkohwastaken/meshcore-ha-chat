@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // the module graph resolves. These tests exercise the response feed, not
 // command execution.
 vi.mock('../src/api', () => ({
+  favKey: (c: any) => ('pubkey_prefix' in c ? `c:${c.pubkey_prefix}` : `ch:${c.channel_idx}`),
   executeLocal: vi.fn(),
   executeRemote: vi.fn(),
 }));

@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.1
+
+- **Route button explains missing routes.** Some channel messages arrive with a hop count but no route. That's the companion radio: it only passes a heard packet on to Home Assistant when it fits one serial frame (176 bytes), so long messages, long sender names and many hops lose their route. On your Public chat this matched exactly: all 90 messages without a route were over the limit, all 900 with one were under. The Route button now shows greyed out on these messages; tap it to see why. Nothing in Home Assistant can recover the route, because it never reaches it.
+- Tests: fixed a missing `favKey` in several test mocks that filled the test output with errors.
+
 ## 0.4.16
 
 - **Security fix:** node names in a message's **Route** map tooltips weren't HTML-escaped (since 0.4.11). Home Assistant's map renders those tooltips as HTML, so a node advertising a crafted name could inject HTML or script into the panel when you hovered its point on the route. Names are now escaped, with tests using hostile names. Everyone on 0.4.11–0.4.15 should update. The rest of the panel was checked for the same pattern: marker labels, links and messages were already safe.

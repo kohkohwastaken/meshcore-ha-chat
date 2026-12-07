@@ -6,6 +6,7 @@ import { QUICK_REACTIONS, messageHash, type ReactionChip } from '../utils/rich-m
 import { canResend } from '../utils/delivery-label';
 import { formatFullDateTime } from '../utils/display-prefs';
 import { hasMapPath } from './path-map';
+import { missingRouteNote } from '../utils/missing-route';
 import './path-map';
 import './emoji-picker';
 
@@ -31,6 +32,7 @@ export class MeshCoreMessagePanel extends LitElement {
   /** Why Reply is unavailable for this message, if it is. */
   @property({ type: String }) replyBlocked?: string;
   @state() private _replyWhy = false;
+  @state() private _routeWhy = false;
   /** The message is hidden by the spam filter (offers Not spam instead of Mark as spam). */
   @property({ type: Boolean }) spamBlocked = false;
 
@@ -119,6 +121,7 @@ export class MeshCoreMessagePanel extends LitElement {
       this._picker = false;
       this._reactRow = false;
       this._replyWhy = false;
+      this._routeWhy = false;
       this._showMap = this.mode === 'side';
       this._copied = false;
       this._confirmResend = false;
@@ -254,6 +257,7 @@ export class MeshCoreMessagePanel extends LitElement {
   private _renderBody(m: ChatMessage) {
     const side = this.mode === 'side';
     const mapAvailable = !!this.getHass && hasMapPath(m);
+    const noRoute = mapAvailable ? null : missingRouteNote(m, !!this.isChannel);
     const ds = m.deliveryStatus;
     const delivery = m.isOutgoing && ds
       ? `${(ds.repeaterCount ?? 0) > 0 ? `${ds.repeaterCount} repeater${ds.repeaterCount === 1 ? '' : 's'} responded` : 'No repeaters responded'}${ds.ackReceived ? ' · ACK received' : ''}${ds.roundTripMs ? ` · ${ds.roundTripMs}ms RTT` : ''}`
@@ -285,12 +289,15 @@ export class MeshCoreMessagePanel extends LitElement {
         ${unheard ? '' : html`<button class="act ${this._reactRow ? 'on' : ''}" aria-expanded=${this._reactRow} @click=${() => { this._reactRow = !this._reactRow; this._picker = false; }}>${this._icon(reactIcon)}React</button>`}
         <button class="act" @click=${this._copy}>${this._icon('M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z')}${this._copied ? 'Copied' : 'Copy'}</button>
         ${mapAvailable && !side ? html`<button class="act ${this._showMap ? 'on' : ''}" aria-expanded=${this._showMap} @click=${() => { this._showMap = !this._showMap; }}>${this._icon('M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z')}Route</button>` : ''}
+        ${noRoute ? html`<button class="act blocked" aria-disabled="true" aria-expanded=${this._routeWhy} title="Route not recorded"
+          @click=${() => { this._routeWhy = !this._routeWhy; }}>${this._icon('M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z')}Route</button>` : ''}
         ${!m.isOutgoing && this.senderConversation ? html`<button class="act" @click=${() => { this._emit('open-conversation', { id: this.senderConversation }); this._close(); }}>${this._icon('M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z')}Message</button>` : ''}
         ${!m.isOutgoing && !m.isSystem ? html`<button class="act" @click=${() => { this._emit(this.spamBlocked ? 'not-spam' : 'mark-spam', { id: m.id }); this._close(); }}>${this._icon(this.spamBlocked
           ? 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z'
           : 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm1 15h-2v-2h2v2zm0-4h-2V7h2v5z')}${this.spamBlocked ? 'Not spam' : 'Mark as spam'}</button>` : ''}
       </div>
       ${this.replyBlocked && this._replyWhy ? html`<div class="reply-why" role="note">${this.replyBlocked}</div>` : ''}
+      ${noRoute && (this._routeWhy || side) ? html`<div class="reply-why" role="note">${noRoute}</div>` : ''}
       ${unheard ? html`<div class="reply-why" role="note">Reactions are off for this message because nobody was heard receiving it. Resend it first, or delete it.</div>` : ''}
       ${this._reactRow && !unheard ? html`<div class="reacts" role="group" aria-label="React">
         ${QUICK_REACTIONS.map((e) => html`<button class="em" aria-label="React ${e}" @click=${() => this._react(e)}>${e}</button>`)}
