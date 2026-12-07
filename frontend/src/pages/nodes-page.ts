@@ -680,6 +680,41 @@ export class NodesPage extends LitElement {
       }
     }
 
+    .map-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px 4px 0;
+      background: var(--card-background-color, #1c1c1c);
+      overflow: hidden;
+    }
+
+    .map-bar-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border: none;
+      background: none;
+      color: var(--primary-text-color);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .map-bar-more {
+      color: var(--primary-color, #03a9f4);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .map-bar .map-card-close {
+      font-size: 18px;
+      padding: 8px;
+    }
+
     .map-card-head {
       display: flex;
       align-items: center;
@@ -859,6 +894,13 @@ export class NodesPage extends LitElement {
 
   private get _isNarrow(): boolean {
     return this.narrow || this._viewportNarrow;
+  }
+
+  willUpdate(changedProperties: Map<string, unknown>) {
+    super.willUpdate?.(changedProperties);
+    // A different node starts with the short bar on phones.
+    const prev = changedProperties.get('_mapCard') as Contact | null | undefined;
+    if (changedProperties.has('_mapCard') && prev?.public_key !== this._mapCard?.public_key) this._cardOpen = false;
   }
 
   updated(changedProperties: Map<string, unknown>) {
@@ -1328,7 +1370,33 @@ export class NodesPage extends LitElement {
     this._dispatchNodeAction(action);
   }
 
+  /** On a phone the full card covers the map: start with a one-line bar. */
+  @state() private _cardOpen = false;
+
+  /** "3 direct hops" for a node, when the map shows hops. */
+  private _hopLine(c: Contact): string {
+    const hops = this._shownHops();
+    if (!hops) return '';
+    const id = String(c.public_key ?? '').toLowerCase().slice(0, 12);
+    const n = hops.filter((h) => h.a === id || h.b === id).length;
+    return ` · ${n} direct hop${n === 1 ? '' : 's'}`;
+  }
+
   private _renderMapCard(c: Contact) {
+    if (this._isNarrow && !this._cardOpen) {
+      return html`
+        <div class="map-card map-bar">
+          <button class="map-bar-main" @click=${() => { this._cardOpen = true; }} aria-label="Show details">
+            <span class="map-dot" style="background:${TYPE_COLORS[c.type] ?? '#9e9e9e'}"></span>
+            <span class="map-row-text">
+              <span class="map-row-name">${c.adv_name || c.pubkey_prefix}</span>
+              <span class="map-row-meta">${NODE_TYPE_NAMES[c.type] ?? 'Node'}${this._hopLine(c)}</span>
+            </span>
+            <span class="map-bar-more">Details ▴</span>
+          </button>
+          <button class="map-card-close" aria-label="Close" @click=${() => { this._mapCard = null; }}>✕</button>
+        </div>`;
+    }
     return html`
       <div class="map-card">
         <meshcore-node-detail-dialog

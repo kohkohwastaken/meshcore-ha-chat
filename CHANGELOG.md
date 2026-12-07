@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.3
+
+- **Node card on phones no longer covers the map.** Picking a node on a narrow screen now shows a one-line bar at the bottom of the map: name, type and, with direct hops on, how many hops it has. Tap it for the full details; ✕ closes it. Larger screens keep the full card.
+
 ## 0.4.17-beta.2
 
 - **Direct hops on the Nodes map.** A new **Map shows** choice next to Heard: *nodes* (as before) or *direct hops*, lines between nodes heard passing messages straight to each other, worked out from the routes of your stored messages. Busier hops are drawn stronger. Hover a line's end for the two nodes and how often. Hops follow the **Heard** period, and hops seen only once are hidden.
