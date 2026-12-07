@@ -477,6 +477,7 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get_stored_message_count)
     websocket_api.async_register_command(hass, ws_search_stored_messages)
     websocket_api.async_register_command(hass, ws_get_messages_around)
+    websocket_api.async_register_command(hass, ws_direct_hops)
 
     _LOGGER.debug("Registered MeshCore Chat WebSocket API commands")
 
@@ -4970,3 +4971,31 @@ async def ws_repeater_log(hass, connection, msg):
     """This repeater's command log, oldest first (admins only, like the commands)."""
     _store, data = await _log_store(hass)
     connection.send_result(msg["id"], {"lines": list(data.get(msg["target_prefix"].lower(), [])), "max": REPEATER_LOG_MAX})
+
+
+# ─── meshcore_chat/direct_hops ──────────────────────────────────────
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "meshcore_chat/direct_hops",
+        vol.Optional("since", default=0): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_direct_hops(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Nodes heard passing messages straight to each other, from stored routes."""
+    from .mesh_hops import direct_hops
+
+    store = _get_store(hass, None)
+    contacts = await _get_contacts_via_service(hass, msg.get("entry_id"))
+    if store is None or contacts is None:
+        connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
+        return
+    messages: list[dict] = []
+    for entity_id in list(store.get_message_index().keys()):
+        messages.extend(await store._load_for_search(entity_id))  # noqa: SLF001
+    # A few thousand messages at most: quick, and it reads the live cached
+    # copies, so it stays on the event loop rather than in a thread.
+    connection.send_result(msg["id"], direct_hops(messages, contacts, since=msg["since"]))

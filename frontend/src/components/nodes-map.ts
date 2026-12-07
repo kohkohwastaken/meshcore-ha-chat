@@ -1,10 +1,22 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, HomeAssistant } from '../types';
+import type { DirectHop, DirectHopStats } from '../api';
 import {
-  NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters,
+  NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters, usePointTooltips,
   type HaMapElement,
 } from '../utils/ha-map';
+
+/** At most this many hops are drawn, the most used first. */
+const MAX_HOPS = 400;
+
+/** Line colour for a hop: stronger the more it's used; amber when one end was guessed. */
+export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean): string {
+  if (on) return '#03a9f4';
+  if (dim) return 'rgba(150, 150, 150, 0.12)';
+  const a = (0.3 + 0.6 * Math.max(0, Math.min(1, t))).toFixed(2);
+  return guessed ? `rgba(255, 167, 38, ${a})` : `rgba(100, 181, 246, ${a})`;
+}
 
 const GROUPS_STORAGE_KEY = 'meshcore-nodes-map-groups';
 
@@ -44,6 +56,9 @@ export class NodesMap extends LitElement {
   @property({ type: Boolean }) loading = false;
   /** Node to highlight (its card is open). */
   @property({ attribute: false }) selected: Contact | null = null;
+  /** Direct hops to draw as lines (null = none). */
+  @property({ attribute: false }) hops: DirectHop[] | null = null;
+  @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
   @property({ attribute: false, hasChanged: (value: unknown, old: unknown) => !old && !!value }) hass?: HomeAssistant;
 
@@ -144,12 +159,49 @@ export class NodesMap extends LitElement {
     const first = !this._ready;
     if (first) {
       useCountClusters(map);
+      usePointTooltips(map);
       map.autoFit = false;
       this._ready = true;
     }
     if (first || changed.has('_groups')) map.clusterMarkers = this._groups;
     if (first || changed.has('nodes')) this._drawNodes(map);
     if (changed.has('selected')) this._markSelected();
+    if (first || ['hops', 'nodes', 'home', 'selected'].some((k) => changed.has(k))) this._drawHops(map);
+  }
+
+  /** Hops drawn last time (after limits and positions). */
+  @state() private _hopsDrawn = 0;
+
+  /** Lines between nodes heard passing messages straight to each other. */
+  private _drawHops(map: HaMapElement) {
+    if (!this.hops) {
+      if (map.paths?.length) map.paths = [];
+      this._hopsDrawn = 0;
+      return;
+    }
+    const where = new Map<string, { lat: number; lon: number; name: string }>();
+    for (const p of this._placed()) {
+      const id = String(p.node.public_key ?? '').toLowerCase().slice(0, 12);
+      if (id) where.set(id, { lat: p.lat, lon: p.lon, name: p.node.adv_name || id });
+    }
+    if (this.home) where.set('self', { ...this.home, name: 'Your radio' });
+    const sel = String(this.selected?.public_key ?? '').toLowerCase().slice(0, 12);
+    const drawable = this.hops.filter((h) => where.has(h.a) && where.has(h.b)).slice(0, MAX_HOPS);
+    const max = Math.max(1, ...drawable.map((h) => h.count));
+    // Weakest first, so the busiest (and the selected node's) end up on top.
+    const ordered = drawable.slice().reverse().sort((x, y) => Number(x.a === sel || x.b === sel) - Number(y.a === sel || y.b === sel));
+    map.paths = ordered.map((h) => {
+      const a = where.get(h.a)!;
+      const b = where.get(h.b)!;
+      const on = !!sel && (h.a === sel || h.b === sel);
+      const guessed = h.guessed * 2 > h.count;
+      const tip = `${a.name} ⇄ ${b.name}: ${h.count} message${h.count === 1 ? '' : 's'} passed straight between them${guessed ? ' (one end guessed)' : ''}`;
+      return {
+        points: [{ point: [a.lat, a.lon] as [number, number], tooltip: tip }, { point: [b.lat, b.lon] as [number, number], tooltip: tip }],
+        color: hopColour(Math.log1p(h.count) / Math.log1p(max), guessed, !!sel && !on, on),
+      };
+    });
+    this._hopsDrawn = drawable.length;
   }
 
   private _afterMoveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -257,6 +309,12 @@ export class NodesMap extends LitElement {
     return true;
   }
 
+  private _hopNote(): string {
+    return 'From the routes of your stored messages, within the Heard period. Repeaters are matched by the short key in each route; '
+      + 'a hop is guessed when several share that key and one is clearly nearest. Hops seen only once are hidden.'
+      + (this.home ? '' : ' Set a location on your radio to see hops to it.');
+  }
+
   private _toggleGroups() {
     this._groups = !this._groups;
     try {
@@ -297,6 +355,10 @@ export class NodesMap extends LitElement {
         <span>${this.loading
           ? 'Loading...'
           : `${this._shown} of ${this.nodes.length} nodes have a known position`}</span>
+        ${this.hops ? html`<span title=${this._hopNote()}>
+          <span class="dot" style="background:rgb(100,181,246)"></span>Direct hop
+          <span class="dot" style="background:rgb(255,167,38);margin-left:8px"></span>Guessed ·
+          ${this._hopsDrawn} shown${this.hopStats?.hops ? ` · ${Math.round((100 * this.hopStats.unplaced) / this.hopStats.hops)}% of hops couldn't be placed` : ''}</span>` : nothing}
       </div>
     `;
   }

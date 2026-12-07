@@ -1,15 +1,18 @@
 import { NODE_TYPE_NAMES } from '../utils/rich-messages';
 import { TYPE_COLORS } from '../utils/ha-map';
 import { UNVERIFIED_EVENT, loadUnverified, unverifiedSince, watchUnverified } from '../utils/unverified';
-import { DISPLAY_PREFS_EVENT, HEARD_OPTIONS, heardRecently, heardSince, heardWithin, setHeardSince, setHeardWithin, type HeardWithin } from '../utils/display-prefs';
+import {
+  DISPLAY_PREFS_EVENT, HEARD_OPTIONS, heardFromSecs, heardRecently, heardSince, heardWithin, mapShows, setHeardSince, setHeardWithin,
+  setMapShows, setShowGuessedHops, showGuessedHops, type HeardWithin, type MapShows,
+} from '../utils/display-prefs';
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, Channel, HomeAssistant, PanelConfig } from '../types';
 import {
-  getContactsPaginated, getNodeCounts, clearStaleNodes,
+  getContactsPaginated, getNodeCounts, clearStaleNodes, getDirectHops,
 } from '../api';
 import type {
-  PrimaryCategory, TypeCounts, NodeCounts,
+  PrimaryCategory, TypeCounts, NodeCounts, DirectHop, DirectHopStats,
 } from '../api';
 import '../components/contact-card';
 import '../components/node-card';
@@ -82,7 +85,40 @@ export class NodesPage extends LitElement {
   }
   @state() private _moreOpen = false;
   @state() private _heard: HeardWithin = heardWithin();
-  private _onPrefs = () => { this._heard = heardWithin(); this.requestUpdate(); };
+  private _onPrefs = () => {
+    this._heard = heardWithin();
+    this._mapShows = mapShows();
+    this._guessed = showGuessedHops();
+    this.requestUpdate();
+  };
+  /** What the map draws besides nodes, and whether guessed hops count. */
+  @state() private _mapShows: MapShows = mapShows();
+  @state() private _guessed = showGuessedHops();
+  @state() private _hops: DirectHop[] | null = null;
+  @state() private _hopStats: DirectHopStats | null = null;
+  /** The heard-filter start the hops were loaded for (re-load when it changes). */
+  private _hopsFrom: number | null = null;
+  private _hopsSeq = 0;
+
+  /** Load direct hops for the current heard filter, at most every 10 minutes for rolling periods. */
+  private async _loadHops() {
+    if (!this.hass) return;
+    const from = heardFromSecs(this._heard);
+    const key = this._heard === 'custom' || from === 0 ? from : Math.floor(from / 600) * 600;
+    if (key === this._hopsFrom) return;
+    this._hopsFrom = key;
+    const seq = ++this._hopsSeq;
+    const r = await getDirectHops(this.hass, key);
+    if (seq !== this._hopsSeq) return;
+    this._hops = r?.hops ?? [];
+    this._hopStats = r?.stats ?? null;
+  }
+
+  /** Hops to draw: seen at least twice, and certain ones only unless guesses are on. */
+  private _shownHops(): DirectHop[] | null {
+    if (this._mapShows !== 'hops' || !this._hops) return null;
+    return this._hops.filter((h) => h.count >= 2 && (this._guessed || h.guessed * 2 <= h.count));
+  }
 
   /** Map nodes after the "heard within" filter. */
   private _heardMapContacts(): Contact[] {
@@ -553,8 +589,21 @@ export class NodesPage extends LitElement {
       cursor: pointer;
     }
 
-    .map-row:hover, .map-row.on {
+    .guess-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .map-row:hover {
       background: rgba(127, 127, 127, 0.12);
+    }
+
+    .map-row.on {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
+      box-shadow: inset 3px 0 0 var(--primary-color, #03a9f4);
     }
 
     .map-dot {
@@ -814,6 +863,11 @@ export class NodesPage extends LitElement {
 
   updated(changedProperties: Map<string, unknown>) {
     super.updated(changedProperties);
+    if (this._view === 'map' && this._mapShows === 'hops') void this._loadHops();
+    // A node picked on the map: bring its row into view in the list.
+    if (changedProperties.has('_mapCard') && this._mapCard) {
+      (this.renderRoot.querySelector('.map-row.on') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
+    }
     if (this.focusNode && this.focusNode !== this._focusedFor) {
       const node = this.focusNode;
       this._focusedFor = node;
@@ -906,7 +960,18 @@ export class NodesPage extends LitElement {
               </select>
               ${this._heard === 'custom' ? html`<input class="sort-select" type="date" aria-label="Heard since"
                 .value=${heardSince()} max=${new Date().toISOString().slice(0, 10)}
-                @change=${(e: Event) => setHeardSince((e.target as HTMLInputElement).value)} />` : nothing}`}
+                @change=${(e: Event) => setHeardSince((e.target as HTMLInputElement).value)} />` : nothing}
+              ${this._view === 'map' ? html`
+                <select class="sort-select" aria-label="Map shows" .value=${this._mapShows}
+                  title="Direct hops: lines between nodes heard passing messages straight to each other"
+                  @change=${(e: Event) => setMapShows((e.target as HTMLSelectElement).value as MapShows)}>
+                  <option value="nodes">Map shows: nodes</option>
+                  <option value="hops">Map shows: direct hops</option>
+                </select>
+                ${this._mapShows === 'hops' ? html`<label class="sort-select guess-toggle"
+                  title="Include hops whose repeater was picked as the nearest of several sharing its short key">
+                  <input type="checkbox" .checked=${this._guessed}
+                    @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Guessed hops</label>` : nothing}` : nothing}`}
             <div class="more-wrap">
               <button class="sync-btn" aria-label="More actions" aria-haspopup="menu"
                 @click=${() => { this._moreOpen = !this._moreOpen; }}>⋯</button>
@@ -1242,6 +1307,8 @@ export class NodesPage extends LitElement {
             .home=${this._home}
             ?loading=${this._mapLoading}
             .selected=${card}
+            .hops=${this._shownHops()}
+            .hopStats=${this._hopStats}
             @node-selected=${(e: CustomEvent<{ node: Contact }>) => { this._mapCard = e.detail.node; }}>
           </meshcore-nodes-map>
           ${card ? this._renderMapCard(card) : nothing}

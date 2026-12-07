@@ -2,6 +2,15 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.2
+
+- **Direct hops on the Nodes map.** A new **Map shows** choice next to Heard: *nodes* (as before) or *direct hops*, lines between nodes heard passing messages straight to each other, worked out from the routes of your stored messages. Busier hops are drawn stronger. Hover a line's end for the two nodes and how often. Hops follow the **Heard** period, and hops seen only once are hidden.
+  - Routes name repeaters by a short key, often shared by several. A hop is matched when only one known repeater has that key, or guessed when one of them is clearly nearest a neighbouring hop; guessed hops are drawn in amber and can be hidden with **Guessed hops**. Hops that can't be placed are left out, and the legend says what share that was.
+  - With a location set on your radio, the last hop of each route is drawn to it.
+  - Selecting a node highlights its hops and fades the rest.
+- **Nodes map list follows the map.** Picking a node on the map now highlights its row clearly and scrolls the list to it.
+- Correction to beta.1's notes: on the Public chat checked, 56 of 499 messages had no route, and 52 of those were over the radio's size limit by our estimate; the other 4 were within a few bytes of it. (The earlier "90 of 990" counted the same messages several times.)
+
 ## 0.4.17-beta.1
 
 - **Route button explains missing routes.** Some channel messages arrive with a hop count but no route. That's the companion radio: it only passes a heard packet on to Home Assistant when it fits one serial frame (176 bytes), so long messages, long sender names and many hops lose their route. On your Public chat this matched exactly: all 90 messages without a route were over the limit, all 900 with one were under. The Route button now shows greyed out on these messages; tap it to see why. Nothing in Home Assistant can recover the route, because it never reaches it.

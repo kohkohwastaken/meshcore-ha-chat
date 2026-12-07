@@ -143,6 +143,22 @@ export function heardRecently(lastAdvertSecs: number | undefined, within: HeardW
   return now - lastAdvertSecs * 1000 <= Number(within) * 86400000;
 }
 
+/** Epoch seconds the heard filter starts from (0 = any time). */
+export function heardFromSecs(within: HeardWithin, now = Date.now(), since = heardSince()): number {
+  if (within === '0') return 0;
+  if (within === 'custom') return since ? Math.floor(new Date(`${since}T00:00:00`).getTime() / 1000) : 0;
+  return Math.floor(now / 1000) - Number(within) * 86400;
+}
+
+/** Nodes map: what it draws besides the nodes. */
+export type MapShows = 'nodes' | 'hops';
+const MAP_SHOWS_KEY = 'meshcore-map-shows';
+export const mapShows = () => read<MapShows>(MAP_SHOWS_KEY, ['nodes', 'hops'], 'nodes');
+export const setMapShows = (v: MapShows) => write(MAP_SHOWS_KEY, v);
+const GUESSED_KEY = 'meshcore-map-guessed-hops';
+export const showGuessedHops = () => read<'on' | 'off'>(GUESSED_KEY, ['on', 'off'], 'on') === 'on';
+export const setShowGuessedHops = (v: boolean) => write(GUESSED_KEY, v ? 'on' : 'off');
+
 /** A channel message that is just "@[Name]" + one emoji: message, reaction or both. */
 export type PlainReactionPref = 'message' | 'reaction' | 'both';
 const PLAIN_KEY = 'meshcore-plain-reaction-mode';

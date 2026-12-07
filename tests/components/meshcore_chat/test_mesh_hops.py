@@ -1,0 +1,65 @@
+"""Direct hops from stored routes."""
+from custom_components.meshcore_chat.mesh_hops import SELF, direct_hops
+
+NOW = 1_800_000_000
+
+
+def c(key, name, lat, lon, typ=2, heard=NOW - 60):
+    return {"public_key": key + "0" * (64 - len(key)), "adv_name": name, "adv_lat": lat, "adv_lon": lon, "type": typ, "last_advert": heard}
+
+
+def msg(path, sender="Alice", t="2027-01-15T08:00:00+00:00", **kw):
+    return {"sender": sender, "timestamp": t, "rx_log_data": [{"path_nodes": path, "snr": 5}], **kw}
+
+
+A = c("aa11", "Rep A", 51.30, 0.40)
+B = c("bb22", "Rep B", 51.35, 0.45)
+ALICE = c("cc33", "Alice", 51.25, 0.35, typ=1)
+
+
+def pairs(r):
+    return {(h["a"], h["b"]): h for h in r["hops"]}
+
+
+def test_exact_chain_sender_to_self():
+    r = direct_hops([msg(["aa", "bb"])], [A, B, ALICE], now=NOW)
+    p = pairs(r)
+    assert ("aa1100000000", "cc3300000000") in p  # sender → first hop
+    assert ("aa1100000000", "bb2200000000") in p
+    assert ("bb2200000000", SELF) in p
+    assert r["stats"] == {"routes": 1, "hops": 2, "exact": 2, "guessed": 0, "unplaced": 0}
+
+
+def test_ambiguous_prefix_picks_clearly_nearest():
+    far = c("bb99", "Far B", 53.5, -2.2)
+    r = direct_hops([msg(["aa", "bb"])], [A, B, far], now=NOW)
+    p = pairs(r)
+    assert p[("aa1100000000", "bb2200000000")]["guessed"] == 1
+    assert r["stats"]["guessed"] == 1
+
+
+def test_ambiguous_and_close_stays_unplaced_and_breaks_chain():
+    near2 = c("bb98", "B twin", 51.36, 0.46)
+    r = direct_hops([msg(["aa", "bb"])], [A, B, near2], now=NOW)
+    assert r["stats"]["unplaced"] == 1
+    assert not any(SELF in k for k in pairs(r))
+
+
+def test_skips_outgoing_synthesized_old_duplicate_and_stale_repeaters():
+    stale = c("dd44", "Old", 51.3, 0.4, heard=NOW - 200 * 86400)
+    msgs = [
+        msg(["aa"], outgoing=True),
+        {"sender": "x", "timestamp": "2027-01-15T08:00:00+00:00", "rx_log_data": [{"hop_count": 3, "synthesized": True}]},
+        msg(["aa"], t="2020-01-01T00:00:00+00:00"),
+        {"sender": "x", "timestamp": "2027-01-15T08:00:00+00:00", "rx_log_data": [{"path_nodes": ["aa"]}, {"path_nodes": ["aa"]}]},
+        msg(["dd"]),
+    ]
+    r = direct_hops(msgs, [A, stale], since=1_700_000_000, now=NOW)
+    assert r["stats"]["routes"] == 2  # one de-duplicated, one with only a stale repeater
+    assert pairs(r)[("aa1100000000", SELF)]["count"] == 1
+
+
+def test_bad_input_is_ignored():
+    msgs = [{"timestamp": "nope"}, {"timestamp": "2027-01-15T08:00:00+00:00", "rx_log_data": [{"path_nodes": [1, None]}, "x"]}]
+    r = direct_hops(msgs, [{"public_key": None}, {"public_key": "ab", "adv_lat": "x"}], now=NOW)
+    assert r["hops"] == []

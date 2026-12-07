@@ -1209,3 +1209,16 @@ export interface RepeaterLink { state: 'ready' | 'waiting' | 'settling'; command
 export function getRepeaterLink(hass: HomeAssistant, targetPrefix: string): Promise<RepeaterLink> {
   return hass.callWS({ type: 'meshcore_chat/repeater_link', target_prefix: targetPrefix });
 }
+
+/** Two nodes heard passing messages straight to each other ("self" = our radio). */
+export interface DirectHop { a: string; b: string; count: number; guessed: number }
+export interface DirectHopStats { routes: number; hops: number; exact: number; guessed: number; unplaced: number }
+
+/** Direct hops from the routes of messages stored since `since` (epoch seconds, 0 = all). */
+export async function getDirectHops(hass: HomeAssistant, since = 0): Promise<{ hops: DirectHop[]; stats: DirectHopStats } | null> {
+  try {
+    return await hass.callWS<{ hops: DirectHop[]; stats: DirectHopStats }>({ type: 'meshcore_chat/direct_hops', since });
+  } catch {
+    return null;
+  }
+}
