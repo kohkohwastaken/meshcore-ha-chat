@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17-beta.9
+
+- **New defaults for fresh installs:** channels and rooms keep 10,000 messages or 1 year, DMs are kept forever, a 1 GB total size limit, and spam is deleted after 7 days. Existing installs keep the settings carried over from before (no size limit, spam kept) until changed.
+
 ## 0.4.17-beta.8
 
 - **Message storage settings in the panel** (Settings → Message storage). Everyone sees them; only admins can change them.
@@ -11,7 +15,7 @@ All notable changes to **MeshCore Chat for Home Assistant** are documented here.
   - **Spam:** keep it, or delete it after a number of days. Home Assistant now checks the spam rules itself for this, with the same results as the panel (the same 33 test cases run against both).
   - An overview of how many messages are stored and the space they take.
   - Applied when messages arrive, hourly, and straight after a change.
-- **The integration's Configure form is gone.** Its two values (max messages, retention days) are carried over to every kind of chat on the first start, so nothing changes until you change it. Fresh installs start with channels at 5,000 messages or 90 days, DMs kept forever, and rooms up to 5,000 messages.
+- **The integration's Configure form is gone.** Its two values (max messages, retention days) are carried over to every kind of chat on the first start, so nothing changes until you change it. Fresh installs start with the defaults in beta.9.
 
 ## 0.4.17-beta.7
 

@@ -23,23 +23,30 @@ MAX_CHATS = 2000
 
 # Fresh installs.
 DEFAULTS: dict[str, dict[str, int]] = {
-    "channel": {"count": 5000, "days": 90},
+    "channel": {"count": 10000, "days": 365},
     "dm": {"count": 0, "days": 0},
-    "room": {"count": 5000, "days": 0},
+    "room": {"count": 10000, "days": 365},
 }
+FRESH_CAP_MB = 1024
+FRESH_SPAM = {"mode": "days", "days": 7}
 
 _CHANNEL_RE = re.compile(r"_ch_(\d+)_messages$")
 _CONTACT_RE = re.compile(r"_([0-9a-f]{6,12})_messages$")
 
 
 def default_settings(old_count: int | None = None, old_days: int | None = None) -> dict[str, Any]:
-    """New settings; with old option values, every kind starts from those."""
+    """New settings; with old option values, every kind starts from those.
+
+    Upgrades keep behaving as before (no size limit, spam kept). Fresh
+    installs get the recommended defaults, a 1 GB ceiling and weekly
+    spam clean-up.
+    """
     if old_count is not None or old_days is not None:
         keep = {"count": _count(old_count or 0), "days": _days(old_days or 0)}
         defaults = {k: dict(keep) for k in KINDS}
-    else:
-        defaults = {k: dict(v) for k, v in DEFAULTS.items()}
-    return {"defaults": defaults, "cap_mb": 0, "spam": {"mode": "keep", "days": 7}, "chats": {}, "rev": 0}
+        return {"defaults": defaults, "cap_mb": 0, "spam": {"mode": "keep", "days": 7}, "chats": {}, "rev": 0}
+    defaults = {k: dict(v) for k, v in DEFAULTS.items()}
+    return {"defaults": defaults, "cap_mb": FRESH_CAP_MB, "spam": dict(FRESH_SPAM), "chats": {}, "rev": 0}
 
 
 def _count(v: Any) -> int:

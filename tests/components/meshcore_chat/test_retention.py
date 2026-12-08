@@ -51,10 +51,13 @@ async def ids(db, eid):
 
 def test_fresh_defaults_and_old_options_carried_over():
     fresh = ss.default_settings()
-    assert fresh["defaults"]["channel"] == {"count": 5000, "days": 90}
+    assert fresh["defaults"]["channel"] == {"count": 10000, "days": 365}
+    assert fresh["defaults"]["room"] == {"count": 10000, "days": 365}
     assert fresh["defaults"]["dm"] == {"count": 0, "days": 0}
+    assert fresh["cap_mb"] == 1024 and fresh["spam"] == {"mode": "days", "days": 7}
     old = ss.default_settings(5000, 30)
     assert all(old["defaults"][k] == {"count": 5000, "days": 30} for k in ss.KINDS)
+    assert old["cap_mb"] == 0 and old["spam"]["mode"] == "keep"  # upgrades behave as before
 
 
 @pytest.mark.parametrize("bad", [

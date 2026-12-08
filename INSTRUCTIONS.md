@@ -234,9 +234,9 @@ To add or remove managed devices, or set their passwords, use the core MeshCore 
 How long messages are kept is set in the panel: **Settings → Message storage**. Everyone can see it; only Home Assistant admins can change it. (Earlier versions had two boxes under Settings → Devices & Services → MeshCore Chat → Configure; their values are carried over on the first start and that form is gone.)
 
 - **Overview:** how many messages are stored and how much space they take, by channels, direct messages and rooms.
-- **How long to keep messages:** for each kind of chat, a *most messages per chat* (500 to 100,000, or no limit) and an *oldest kept* (7 days to 2 years, or forever). A message is removed when its chat goes over the count **or** it's older than the age, whichever comes first. Fresh installs start with channels at 5,000 messages or 90 days, and DMs and rooms kept forever (rooms up to 5,000 messages).
-- **Total size limit:** off, or a size in MB for all messages together. When it's reached, the oldest messages of the biggest chats go first. Chats set to keep forever are never trimmed by it.
-- **Spam:** keep messages caught by the spam filter like any other, or delete them after a number of days. Deleted spam can't be brought back with **Not spam**.
+- **How long to keep messages:** for each kind of chat, a *most messages per chat* (500 to 100,000, or no limit) and an *oldest kept* (7 days to 2 years, or forever). A message is removed when its chat goes over the count **or** it's older than the age, whichever comes first. Fresh installs start with channels and rooms at 10,000 messages or 1 year, and DMs kept forever.
+- **Total size limit:** off, or a size in MB (fresh installs: 1 GB) for all messages together. When it's reached, the oldest messages of the biggest chats go first. Chats set to keep forever are never trimmed by it.
+- **Spam:** keep messages caught by the spam filter like any other, or delete them after a number of days (fresh installs: 7 days). Deleted spam can't be brought back with **Not spam**.
 - **Chats:** each chat's messages, size and what it keeps. **Change** sets one chat apart from its kind's default (keep forever, or its own count and age) and has **Clear history…** to delete its stored messages.
 
 Removal happens when a message arrives (the count) and in a clean-up every hour and straight after a change (the age, spam and total size).
