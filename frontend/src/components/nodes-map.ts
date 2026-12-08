@@ -79,6 +79,9 @@ export function agoShort(secs: number, now = Date.now()): string {
 }
 const NODE_SOURCE = 'meshcore-chat-nodes';
 const NODE_LAYER = 'meshcore-chat-nodes';
+const FOCUS_SOURCE = 'meshcore-chat-focus';
+const FOCUS_LINE = 'meshcore-chat-focus-line';
+const FOCUS_DOTS = 'meshcore-chat-focus-dots';
 
 
 function storedGroups(): boolean {
@@ -117,6 +120,10 @@ export class NodesMap extends LitElement {
   @property({ type: Boolean }) loading = false;
   /** Node to highlight (its card is open). */
   @property({ attribute: false }) selected: Contact | null = null;
+  /** A node pointed at in the list: ringed like the selected one. */
+  @property({ attribute: false }) hovered: Contact | null = null;
+  /** A message pointed at or picked in the replay list: its route drawn on top. */
+  @property({ attribute: false }) focusRoute: Route | null = null;
   /** Direct hops to draw as lines (null = none). */
   @property({ attribute: false }) hops: DirectHop[] | null = null;
   /** Heard routes for the heatmap (already limited to the Heard period), or null for no heatmap. */
@@ -306,6 +313,8 @@ export class NodesMap extends LitElement {
       const gl = this._gl(map);
       try { if (gl?.getLayer(HEAT_LAYER)) (gl as unknown as { setPaintProperty: (l: string, k: string, v: unknown) => void }).setPaintProperty(HEAT_LAYER, 'heatmap-color', heatColour(this.heatPalette)); } catch { /* redrawn next time */ }
     }
+    if (changed.has('hovered') && !changed.has('selected') && this._dotsDrawn) this._drawDots(map);
+    if (changed.has('focusRoute') || (this.focusRoute && changed.has('nodes'))) this._drawFocus(map);
     if (changed.has('selected')) {
       // Opening a node (from the bubble or the list) replaces its bubble.
       if (this.selected) this._bubble = null;
@@ -717,18 +726,44 @@ export class NodesMap extends LitElement {
   private _heatRetry = 0;
   private _dotByKey = new Map<string, Contact>();
 
+  /** The focused message's route: a bright line through its placed hops, ringed ends. */
+  private _drawFocus(map: HaMapElement) {
+    const gl = this._gl(map);
+    if (!gl) return;
+    const r = this.focusRoute;
+    const pts = (r?.chain ?? []).flatMap((h) => { const p = h && this._posById.get(h.id); return p ? [p] : []; });
+    const data = { type: 'FeatureCollection', features: [
+      ...(pts.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } }] : []),
+      ...pts.map((p, i) => ({ type: 'Feature', properties: { end: i === 0 || i === pts.length - 1 ? 1 : 0 }, geometry: { type: 'Point', coordinates: p } })),
+    ] };
+    try {
+      const src = gl.getSource(FOCUS_SOURCE) as { setData?: (d: unknown) => void } | undefined;
+      if (src?.setData) { src.setData(data); return; }
+      if (!pts.length) return;
+      if (!gl.isStyleLoaded?.()) { setTimeout(() => this._drawFocus(map), 200); return; }
+      gl.addSource(FOCUS_SOURCE, { type: 'geojson', data });
+      const below = gl.getLayer(NODE_LAYER) ? NODE_LAYER : undefined;
+      gl.addLayer({ id: FOCUS_LINE, type: 'line', source: FOCUS_SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-opacity': 0.9 } }, below);
+      gl.addLayer({ id: FOCUS_DOTS, type: 'circle', source: FOCUS_SOURCE, filter: ['==', ['geometry-type'], 'Point'],
+        paint: { 'circle-radius': ['case', ['==', ['get', 'end'], 1], 7, 4], 'circle-color': 'rgba(0,0,0,0)',
+          'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } }, below);
+    } catch { /* style reloading; drawn again on the next change */ }
+  }
+
   /** Every placed node as a coloured dot; the selected one bigger with a white ring. */
   private _drawDots(map: HaMapElement) {
     const gl = this._gl(map);
     if (!gl) return;
-    const sel = String((this._bubble ?? this.selected)?.public_key ?? '').toLowerCase();
+    const on = new Set([this._bubble ?? this.selected, this.hovered].map((n) => String(n?.public_key ?? '').toLowerCase()).filter(Boolean));
     this._dotByKey = new Map();
     const features = (this.hideNodes ? [] : this._placed()).map((p) => {
       const key = String(p.node.public_key ?? '').toLowerCase();
       this._dotByKey.set(key, p.node);
       return {
         type: 'Feature',
-        properties: { k: key, c: TYPE_COLORS[p.node.type] ?? '#9e9e9e', s: key === sel ? 1 : 0,
+        properties: { k: key, c: TYPE_COLORS[p.node.type] ?? '#9e9e9e', s: on.has(key) ? 1 : 0,
           tip: `${p.node.adv_name || key.slice(0, 12)} · ${key.slice(0, 2)}` },
         geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       };

@@ -12,6 +12,7 @@ import { longPress } from '../directives/long-press';
 import './stat-bar';
 import './stacked-bar';
 import './info-tip';
+import './firmware-source';
 import './message-rate-chart';
 import './location-map';
 import { fetchStats, historyUrl, periodMinutes, statsPeriod, totalChange, type StatSeries } from '../utils/companion-stats';
@@ -1112,6 +1113,9 @@ export class NodeSummary extends LitElement {
     return html`<div class="subsection-label">Health</div><div class="health-grid">${rows}</div>`;
   }
 
+  /** A custom firmware repo is set for this radio, so the official update badge doesn't apply. */
+  @state() private _customFw = false;
+
   /** Firmware, with the newest official release when Home Assistant knows one. */
   private _renderFirmwareRow() {
     const fw = this._firmwareEntity();
@@ -1120,12 +1124,17 @@ export class NodeSummary extends LitElement {
       ?? (this.device as { firmware_version?: string } | undefined)?.firmware_version?.match(/(\d+\.\d+(?:\.\d+)?)/)?.[1];
     if (!installed && !fw) return nothing;
     const latest = st?.attributes?.latest_version as string | undefined;
+    const rawFw = (this.device as { firmware_version?: string } | undefined)?.firmware_version;
+    const prefix = (this.device as { pubkey_prefix?: string } | undefined)?.pubkey_prefix;
     const tip = 'Home Assistant checks the official MeshCore releases on GitHub every 12 hours and compares only the version '
-      + 'number. A custom or forked build may show an update that doesn\'t apply to it. Click the badge to read the release '
-      + 'notes or skip that version.';
+      + 'number. A custom or forked build may show an update that doesn\'t apply to it: use Custom firmware? to name the '
+      + 'repo your build comes from and compare against that instead. Click the badge to read the release notes or skip that version.';
     return html`<div class="health-row" @click=${() => fw && this._fireMoreInfo(fw)}><span class="hk">Firmware${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: tip })}</span>
-      <span class="hv">${installed ?? '—'}${st?.state === 'on' && latest
-        ? html` <span class="hbadge info" title="Open the update to read the notes or skip it">official ${latest} out</span>` : nothing}</span></div>`;
+      <span class="hv">${installed ?? '—'}${st?.state === 'on' && latest && !this._customFw
+        ? html` <span class="hbadge info" title="Open the update to read the notes or skip it">official ${latest} out</span>` : nothing}
+        ${prefix ? html`<meshcore-firmware-source .hass=${this.hass} prefix=${prefix} role="companion" .installed=${rawFw ?? installed}
+          @click=${(e: Event) => e.stopPropagation()}
+          @firmware-source=${(e: CustomEvent<{ custom: boolean }>) => { this._customFw = e.detail.custom; }}></meshcore-firmware-source>` : nothing}</span></div>`;
   }
 
   /** Uptime, queue, faults, how reliably it answers, clock, firmware and poll interval. */

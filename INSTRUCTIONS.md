@@ -313,6 +313,14 @@ Both have the same Home-Assistant-side consequence as renaming: the companion's 
 
 ## Tips & troubleshooting
 
+### Custom or forked firmware
+
+Home Assistant compares your companion's firmware against the official MeshCore releases, so a forked build can show an "official … out" badge that doesn't apply to it. Under the firmware version (Companion tab, and each repeater's General card), an admin can choose **Custom firmware?** and enter the GitHub repo the build comes from, as `owner/name` or a github.com link.
+
+- The repo's releases are checked every 12 hours. If it labels releases by role (`companion-…`, `repeater-…`, `room-server-…`), only those for that kind of radio count. Tick **Include pre-releases** to count those too.
+- The newest release is shown next to the version the radio reports, marked **installed** when the reported version contains that release's version, or **differs** when it doesn't. Forks name releases in many ways, so **differs** isn't a verdict that you're out of date; open the release notes to check.
+- While a custom repo is set, the official update badge is hidden for the companion. **Use official MeshCore** goes back.
+
 ### Refreshing the firmware version on a managed repeater card
 
 The firmware version shown in a managed repeater's header (e.g. `Firmware: v1.14.1`) is captured by the upstream [meshcore-ha](https://github.com/meshcore-dev/meshcore-ha) integration once at config time and is **not periodically re-queried**. After flashing new firmware on a remote repeater, the displayed version stays stale until you ask the integration to re-query.

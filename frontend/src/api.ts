@@ -1262,3 +1262,24 @@ export async function getRouteEvents(hass: HomeAssistant, since = 0): Promise<{ 
     return null;
   }
 }
+
+/** The custom firmware repo for a radio, and that repo's newest release for its role. */
+export interface FirmwareSource {
+  repo: string | null;
+  include_pre?: boolean;
+  admin?: boolean;
+  error?: string | null;
+  latest?: { tag: string; name: string; url: string | null; published: string | null; prerelease: boolean } | null;
+  matches?: boolean | null;
+}
+export async function getFirmwareSource(hass: HomeAssistant, prefix: string, role: 'companion' | 'repeater' | 'room',
+  installed?: string, refresh = false): Promise<FirmwareSource | null> {
+  try {
+    return await hass.callWS<FirmwareSource>({ type: 'meshcore_chat/firmware_source', prefix, role, installed: installed ?? null, refresh });
+  } catch {
+    return null;
+  }
+}
+export async function setFirmwareSource(hass: HomeAssistant, prefix: string, repo: string | null, includePre: boolean) {
+  return hass.callWS<{ repo: string | null }>({ type: 'meshcore_chat/firmware_source_set', prefix, repo, include_pre: includePre });
+}

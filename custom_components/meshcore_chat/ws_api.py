@@ -479,6 +479,8 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get_messages_around)
     websocket_api.async_register_command(hass, ws_direct_hops)
     websocket_api.async_register_command(hass, ws_route_events)
+    websocket_api.async_register_command(hass, ws_firmware_source)
+    websocket_api.async_register_command(hass, ws_firmware_source_set)
     websocket_api.async_register_command(hass, ws_storage_get)
     websocket_api.async_register_command(hass, ws_storage_set)
     websocket_api.async_register_command(hass, ws_storage_clear_chat)
@@ -5096,3 +5098,53 @@ async def ws_route_events(hass: HomeAssistant, connection: websocket_api.ActiveC
     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and (lat or lon):
         self_pos = (float(lat), float(lon))
     connection.send_result(msg["id"], route_events(by_chat, contacts, since=msg["since"], self_pos=self_pos))
+
+
+def _firmware_sources(hass: HomeAssistant):
+    from .firmware_sources import FirmwareSources
+
+    fs = hass.data.setdefault(DOMAIN, {}).get("_firmware_sources")
+    if fs is None:
+        fs = FirmwareSources(hass)
+        hass.data[DOMAIN]["_firmware_sources"] = fs
+    return fs
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "meshcore_chat/firmware_source",
+        vol.Required("prefix"): vol.All(str, vol.Length(min=6, max=64)),
+        vol.Required("role"): vol.In(["companion", "repeater", "room"]),
+        vol.Optional("installed"): vol.Any(None, str),
+        vol.Optional("refresh", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_firmware_source(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The custom firmware repo for a radio, if set, and that repo's latest release."""
+    out = await _firmware_sources(hass).status(msg["prefix"], msg["role"], msg.get("installed"), force=msg["refresh"])
+    out["admin"] = bool(connection.user and connection.user.is_admin)
+    connection.send_result(msg["id"], out)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "meshcore_chat/firmware_source_set",
+        vol.Required("prefix"): vol.All(str, vol.Length(min=6, max=64)),
+        vol.Optional("repo"): vol.Any(None, str),
+        vol.Optional("include_pre", default=False): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_firmware_source_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Point a radio at the GitHub repo its firmware comes from, or back to official (repo empty)."""
+    from .firmware_sources import parse_repo
+
+    raw = (msg.get("repo") or "").strip()
+    repo = parse_repo(raw) if raw else None
+    if raw and not repo:
+        connection.send_error(msg["id"], "invalid_format", "Enter a GitHub repo as owner/name, or its link")
+        return
+    await _firmware_sources(hass).set(msg["prefix"], repo, msg["include_pre"])
+    connection.send_result(msg["id"], {"repo": repo})

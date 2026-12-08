@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.10
+
+- **Custom firmware source.** Running a forked build? Under the firmware version (Companion tab, and each repeater's General card) choose **Custom firmware?** and name the GitHub repo it comes from. The panel shows that repo's newest release for that kind of radio next to what the radio reports, marked *installed* or *differs*, and hides the official update badge for it. Admins only; see INSTRUCTIONS.md.
+- **List and map point at each other.** On the Nodes map, hovering a node in the left list rings it on the map (clicking still opens it). In replay, hovering a message draws its route on the map in white; click it to keep the route shown.
+
 ## 0.4.18-beta.9
 
 - **Heatmap stays true to scale when zoomed out.** Zoomed out past county level, the heatmap used to keep its blob size, so a whole region's repeaters merged into one big red disc covering several countries. Below county level the blobs now shrink with the map, so the heat stays over the area your repeaters actually cover.

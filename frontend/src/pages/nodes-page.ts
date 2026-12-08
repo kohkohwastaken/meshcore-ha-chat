@@ -199,6 +199,10 @@ export class NodesPage extends LitElement {
   private _trailAt = 0;
   /** The replay bar is following now. */
   @state() private _replayLive = false;
+  /** List rows pointed at, and a message picked to keep its route shown. */
+  @state() private _hoverNode: Contact | null = null;
+  @state() private _hoverRoute: Route | null = null;
+  @state() private _pinRoute: Route | null = null;
   /** Away from Live: the list shows the latest messages instead of those at the playhead. */
   @state() private _listLatest = false;
   private _playT = 0;
@@ -762,7 +766,7 @@ export class NodesPage extends LitElement {
     meshcore-replay-bar.replay { margin-top: 8px; flex: none; }
     /* On a short screen the map keeps a usable size and the page scrolls, instead of the map spilling over the replay bar. */
     .content-area.map-view .map-split { min-height: 320px; }
-    .trail-row { cursor: default; }
+    .trail-row { cursor: pointer; }
     .list-mode { display: flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 12px; color: var(--secondary-text-color); }
     .list-mode button { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--divider-color, #555); background: none; color: inherit; font: inherit; cursor: pointer; }
     .list-mode button.on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
@@ -1542,7 +1546,8 @@ export class NodesPage extends LitElement {
         ${this._replayOn ? this._renderTrailList() : html`<div class="map-list" role="list" aria-label="Nodes">
           ${list.map((c) => html`
             <button role="listitem" class="map-row ${card?.public_key === c.public_key ? 'on' : ''}"
-              @click=${() => this._focusOnMap(c)}>
+              @click=${() => this._focusOnMap(c)}
+              @mouseenter=${() => { this._hoverNode = c; }} @mouseleave=${() => { this._hoverNode = null; }}>
               <span class="map-dot" style="background:${TYPE_COLORS[c.type] ?? '#9e9e9e'}"></span>
               <span class="map-row-text">
                 <span class="map-row-name">${c.added_to_node ? '★ ' : ''}${c.adv_name || c.pubkey_prefix}${c.added_to_node && unverifiedSince(c.public_key || c.pubkey_prefix) !== null ? html`<span class="unv">Unverified</span>` : nothing}</span>
@@ -1558,6 +1563,8 @@ export class NodesPage extends LitElement {
             .home=${this._home}
             ?loading=${this._mapLoading}
             .selected=${card}
+            .hovered=${this._hoverNode}
+            .focusRoute=${this._replayOn ? (this._hoverRoute ?? this._pinRoute) : null}
             .hops=${this._replayOn ? null : this._shownHops()}
             .hopStats=${this._hopStats}
             .heatRoutes=${this._layers.heat && !this._replayOn ? this._heardRoutes() : null}
@@ -1609,7 +1616,11 @@ export class NodesPage extends LitElement {
             @click=${() => { this._listLatest = true; this._refreshTrail(); }}>Latest</button>
           <span>${this._trail.length.toLocaleString()}</span>
         </div>`}
-      ${this._trail.map((r) => html`<div role="listitem" class="map-row trail-row">
+      ${this._trail.map((r) => html`<div role="listitem" class="map-row trail-row ${this._pinRoute === r ? 'on' : ''}" tabindex="0"
+        title="Show this message's route on the map (click to keep it shown)"
+        @mouseenter=${() => { this._hoverRoute = r; }} @mouseleave=${() => { this._hoverRoute = null; }}
+        @click=${() => { this._pinRoute = this._pinRoute === r ? null : r; }}
+        @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._pinRoute = this._pinRoute === r ? null : r; } }}>
         <span class="map-row-text">
           <span class="map-row-name">${r.sender || 'Unknown'} <span class="map-row-meta" style="display:inline">in ${names.get(r.chat) ?? r.chat}</span></span>
           <span class="map-row-meta">${when(r.t)} · ${r.hops} hop${r.hops === 1 ? '' : 's'}</span>

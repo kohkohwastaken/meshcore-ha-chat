@@ -20,6 +20,7 @@ import {
 } from '../utils/repeater';
 import './node-summary';
 import './location-map';
+import './firmware-source';
 
 const GROUP_KEYS: Record<RepeaterGroup, RepeaterKey[]> = {
   radio: ['radio', 'tx', 'repeat', 'advert_interval', 'flood_advert_interval', 'flood_max'],
@@ -394,7 +395,9 @@ export class RepeaterView extends LitElement {
       <div class="ttl"><h3>General</h3>${this._stamp('general')}</div>
       <div class="rows">
         ${this._row('Hardware model', this._v('board'))}
-        ${this._row('Firmware', fw ? html`<span class="mono">${fw}</span>` : undefined)}
+        ${this._row('Firmware', fw ? html`<span class="mono">${fw}</span>
+          <meshcore-firmware-source .hass=${this.hass} prefix=${this.device.pubkey_prefix}
+            role=${this.contact?.type === 3 ? 'room' : 'repeater'} .installed=${fw}></meshcore-firmware-source>` : undefined)}
         ${this._row('Public key', html`<span class="mono">${this.device.pubkey_prefix}…</span>
           <button class="b" style="padding:1px 7px" title="Copy" @click=${() => navigator.clipboard?.writeText(this.contact?.public_key || this.device.pubkey_prefix)}>⧉</button>`)}
         ${this._row('Path', this._hops() ? (this._hops() === 1 ? 'Direct' : `${this._hops()} hops`) : undefined, 'How many radios a message passes through to reach it, from its contact on your radio.')}
