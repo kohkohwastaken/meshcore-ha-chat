@@ -2,6 +2,16 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.17
+
+General release of 0.4.17-beta.1 to beta.9.
+
+- **Messages are now kept in a SQLite database.** Chats saved as JSON files by earlier versions are copied in on first start, in the background; the JSON files are kept as a backup. Chats can hold up to 100,000 messages each.
+- **Message storage settings in the panel** (Settings → Message storage): how long to keep messages per kind of chat and per chat, a total size limit, spam clean-up, an overview of space used, and **Clear history…** per chat. Admins change them; everyone can see them. The integration's old Configure form is gone and its values are carried over.
+- **Direct hops on the Nodes map** (Map shows: direct hops): lines between nodes heard passing messages straight to each other, thicker when busier, dashed when one end is guessed; drawn as a single map layer so it stays smooth.
+- **Nodes map:** the list follows the map selection; on phones a picked node shows a one-line bar instead of covering the map; much less lag from constant redrawing.
+- **Route button explains missing routes:** messages too big for the radio to report their route show a greyed Route button with the reason.
+
 ## 0.4.17-beta.9
 
 - **New defaults for fresh installs:** channels and rooms keep 10,000 messages or 1 year, DMs are kept forever, a 1 GB total size limit, and spam is deleted after 7 days. Existing installs keep the settings carried over from before (no size limit, spam kept) until changed.
