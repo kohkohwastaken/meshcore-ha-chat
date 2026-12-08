@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.6
+
+- **Heatmap colours:** with Heatmap ticked in Map shows, pick a scheme: Classic, Thermal, Sunset, Aurora, Neon or Ocean. Applies to the still heatmap and replay, and is remembered.
+- **Nodes are always dots.** The ⁘ / 📍 button on the map is gone (labelled pins remain only as a fallback on maps that can't draw dots).
+- **Fixed:** turning Nodes off in Map shows didn't hide them until the dots button was pressed.
+
 ## 0.4.18-beta.5
 
 - **Map shows is now a picker:** turn nodes, direct hops and heatmap on or off in any mix (for example heatmap without nodes, or hops and heatmap together). "Include guessed hops" sits under Direct hops. Your previous choice carries over, with nodes on.

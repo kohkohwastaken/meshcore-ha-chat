@@ -22,11 +22,24 @@ const PULSE_LINE_LAYER = 'meshcore-chat-pulse-tails';
 const PULSE_DOT_LAYER = 'meshcore-chat-pulse-dots';
 
 /** Classic five-colour heat: blue → cyan → green → yellow → red, see-through where quiet. */
-export const HEAT_COLOUR = [
-  'interpolate', ['linear'], ['heatmap-density'],
-  0, 'rgba(0, 0, 255, 0)', 0.08, 'rgba(0, 0, 255, 0.35)', 0.25, 'rgb(0, 255, 255)',
-  0.5, 'rgb(0, 255, 0)', 0.75, 'rgb(255, 255, 0)', 1, 'rgb(255, 0, 0)',
-];
+/** Heatmap colour schemes: five colours from quiet to busiest. */
+export const HEAT_PALETTES: Record<string, { name: string; colours: [string, string, string, string, string] }> = {
+  classic: { name: 'Classic', colours: ['#0000ff', '#00ffff', '#00ff00', '#ffff00', '#ff0000'] },
+  thermal: { name: 'Thermal', colours: ['#2a00ff', '#b000ff', '#ff0080', '#ff8000', '#ffff00'] },
+  sunset: { name: 'Sunset', colours: ['#7a00ff', '#ff00c8', '#ff2020', '#ff9900', '#ffff33'] },
+  aurora: { name: 'Aurora', colours: ['#0040ff', '#00c8ff', '#00ff80', '#c8ff00', '#ffffff'] },
+  neon: { name: 'Neon', colours: ['#ff00ff', '#8000ff', '#00aaff', '#00ff66', '#ffff00'] },
+  ocean: { name: 'Ocean', colours: ['#0000cc', '#0066ff', '#00ccff', '#00ffcc', '#ccff00'] },
+};
+
+const rgba = (hex: string, a: number) => `rgba(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)}, ${a})`;
+
+/** The heatmap colour ramp for a scheme: transparent, then the five colours. */
+export function heatColour(palette: string): unknown[] {
+  const c = (HEAT_PALETTES[palette] ?? HEAT_PALETTES.classic).colours;
+  return ['interpolate', ['linear'], ['heatmap-density'],
+    0, rgba(c[0], 0), 0.08, rgba(c[0], 0.35), 0.25, c[1], 0.5, c[2], 0.75, c[3], 1, c[4]];
+}
 
 /** Replay settings the map draws with. */
 export interface ReplayView { trail: number; speed: number; chats: Set<string> | null }
@@ -54,7 +67,6 @@ export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean
 }
 
 const GROUPS_STORAGE_KEY = 'meshcore-nodes-map-groups';
-const DOTS_STORAGE_KEY = 'meshcore-nodes-map-dots';
 const TYPE_NAMES: Record<number, string> = { 1: 'Companion', 2: 'Repeater', 3: 'Room server', 4: 'Sensor' };
 
 /** "now", "5m ago", "3h ago", "2d ago" from a Unix time in seconds. */
@@ -68,13 +80,6 @@ export function agoShort(secs: number, now = Date.now()): string {
 const NODE_SOURCE = 'meshcore-chat-nodes';
 const NODE_LAYER = 'meshcore-chat-nodes';
 
-function storedDots(): boolean {
-  try {
-    return localStorage.getItem(DOTS_STORAGE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
 
 function storedGroups(): boolean {
   try {
@@ -125,6 +130,8 @@ export class NodesMap extends LitElement {
   @property({ type: Boolean }) replayHops = false;
   /** Keep node positions (for hops, heat and pulses) but draw no dots or pins. */
   @property({ type: Boolean }) hideNodes = false;
+  /** Heatmap colour scheme (a key of HEAT_PALETTES). */
+  @property() heatPalette = 'classic';
   @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
   @property({ attribute: false, hasChanged: (value: unknown, old: unknown) => !old && !!value }) hass?: HomeAssistant;
@@ -134,7 +141,6 @@ export class NodesMap extends LitElement {
   /** Group nearby nodes into numbered circles; off shows every node. Remembered per browser. */
   @state() private _groups = storedGroups();
   /** Nodes as small dots in one map layer (fast) instead of Home Assistant's labelled pins. */
-  @state() private _dots = storedDots();
   private _dotsDrawn = false;
   private _ready = false;
   /** Fitted once to real nodes; later node changes (filters, adding a contact) keep the view. */
@@ -295,7 +301,11 @@ export class NodesMap extends LitElement {
       this._ready = true;
     }
     if (first || changed.has('_groups')) map.clusterMarkers = this._groups;
-    if (first || changed.has('nodes') || changed.has('_dots') || changed.has('hideNodes')) this._drawNodes(map);
+    if (first || changed.has('nodes') || changed.has('hideNodes')) this._drawNodes(map);
+    if (changed.has('heatPalette')) {
+      const gl = this._gl(map);
+      try { if (gl?.getLayer(HEAT_LAYER)) (gl as unknown as { setPaintProperty: (l: string, k: string, v: unknown) => void }).setPaintProperty(HEAT_LAYER, 'heatmap-color', heatColour(this.heatPalette)); } catch { /* redrawn next time */ }
+    }
     if (changed.has('selected')) {
       // Opening a node (from the bubble or the list) replaces its bubble.
       if (this.selected) this._bubble = null;
@@ -445,7 +455,7 @@ export class NodesMap extends LitElement {
             'heatmap-intensity': 0.7,
             'heatmap-radius': ['interpolate', ['exponential', 1.5], ['zoom'], 5, 45, 7.5, 75, 11, 120],
             'heatmap-opacity': 0.8,
-            'heatmap-color': HEAT_COLOUR,
+            'heatmap-color': heatColour(this.heatPalette),
           },
         }, below);
       }
@@ -642,13 +652,13 @@ export class NodesMap extends LitElement {
     if (this.hideNodes) {
       map.entities = [];
       this._entityNodes = new Map();
-      this._shown = 0;
-      this._clearDots(map);
       this._bubble = null;
+      if (this._gl(map)) this._drawDots(map);
+      this._shown = 0;
       this._fitOnce();
       return;
     }
-    if (this._dots && !(map as unknown as { _forceLeaflet?: boolean })._forceLeaflet) {
+    if (!(map as unknown as { _forceLeaflet?: boolean })._forceLeaflet) {
       if (this._gl(map)) {
         map.entities = [];
         this._entityNodes = new Map();
@@ -701,7 +711,7 @@ export class NodesMap extends LitElement {
     if (!gl) return;
     const sel = String((this._bubble ?? this.selected)?.public_key ?? '').toLowerCase();
     this._dotByKey = new Map();
-    const features = this._placed().map((p) => {
+    const features = (this.hideNodes ? [] : this._placed()).map((p) => {
       const key = String(p.node.public_key ?? '').toLowerCase();
       this._dotByKey.set(key, p.node);
       return {
@@ -815,14 +825,7 @@ export class NodesMap extends LitElement {
     if (gl) this._applyDots(gl);
   }
 
-  private _toggleDots() {
-    this._dots = !this._dots;
-    try {
-      localStorage.setItem(DOTS_STORAGE_KEY, this._dots ? 'on' : 'off');
-    } catch {
-      // localStorage full or unavailable
-    }
-  }
+
 
   /**
    * Fit the bulk of the nodes and home: a few far away ones (another
@@ -859,14 +862,7 @@ export class NodesMap extends LitElement {
       + (this.home ? '' : ' Set a location on your radio to see hops to it.');
   }
 
-  private _toggleGroups() {
-    this._groups = !this._groups;
-    try {
-      localStorage.setItem(GROUPS_STORAGE_KEY, this._groups ? 'on' : 'off');
-    } catch {
-      // localStorage full or unavailable
-    }
-  }
+
 
   /** A tap on a node marker opens our node dialog instead of Home Assistant's entity popup. */
   private _onMoreInfo(e: CustomEvent<{ entityId?: string }>) {
@@ -888,12 +884,7 @@ export class NodesMap extends LitElement {
         ${this._tip ? html`<div class="hop-tip" style="left:${this._tip.x + 12}px;top:${this._tip.y + 12}px">${this._tip.text}</div>` : nothing}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${() => this._fit()}>⤢</button>
-          <button class="dots ${this._dots ? 'on' : ''}" aria-pressed=${this._dots}
-            title=${this._dots ? 'Dots: tap to show labelled pins' : 'Pins: tap to show nodes as dots'}
-            @click=${() => this._toggleDots()}>${this._dots ? '⁘' : '📍'}</button>
-          ${this._dots ? nothing : html`<button class="groups ${this._groups ? 'on' : ''}" aria-pressed=${this._groups}
-            title=${this._groups ? 'Groups on: tap to show every node' : 'Groups off: tap to group nearby nodes'}
-            @click=${() => this._toggleGroups()}>${this._groups ? '◉' : '•'}</button>`}
+
         </div>
       </div>
       <div class="legend">

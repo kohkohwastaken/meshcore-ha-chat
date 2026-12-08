@@ -167,6 +167,10 @@ export function mapLayers(): MapLayers {
 }
 export const setMapLayers = (l: MapLayers) =>
   write(MAP_LAYERS_KEY, (['nodes', 'hops', 'heat'] as const).filter((k) => l[k]).join(','));
+const HEAT_PALETTE_KEY = 'meshcore-map-heat-palette';
+export const HEAT_PALETTE_KEYS = ['classic', 'thermal', 'sunset', 'aurora', 'neon', 'ocean'] as const;
+export const heatPalette = () => read<string>(HEAT_PALETTE_KEY, HEAT_PALETTE_KEYS, 'classic');
+export const setHeatPalette = (v: string) => write(HEAT_PALETTE_KEY, v);
 const GUESSED_KEY = 'meshcore-map-guessed-hops';
 export const showGuessedHops = () => read<'on' | 'off'>(GUESSED_KEY, ['on', 'off'], 'on') === 'on';
 export const setShowGuessedHops = (v: boolean) => write(GUESSED_KEY, v ? 'on' : 'off');

@@ -3,7 +3,7 @@ import { TYPE_COLORS } from '../utils/ha-map';
 import { UNVERIFIED_EVENT, loadUnverified, unverifiedSince, watchUnverified } from '../utils/unverified';
 import {
   DISPLAY_PREFS_EVENT, HEARD_OPTIONS, heardFromSecs, heardRecently, heardSince, heardWithin, mapLayers, setHeardSince, setHeardWithin,
-  setMapLayers, setShowGuessedHops, showGuessedHops, type HeardWithin, type MapLayers,
+  setMapLayers, setHeatPalette, heatPalette, setShowGuessedHops, showGuessedHops, type HeardWithin, type MapLayers,
 } from '../utils/display-prefs';
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -15,6 +15,7 @@ import { toRoutes, routesIn, relayCounts, type Route } from '../utils/replay';
 import '../components/replay-bar';
 import type { ReplaySettings } from '../components/replay-bar';
 import type { ReplayView } from '../components/nodes-map';
+import { HEAT_PALETTES } from '../components/nodes-map';
 import type {
   PrimaryCategory, TypeCounts, NodeCounts, DirectHop, DirectHopStats,
 } from '../api';
@@ -94,12 +95,14 @@ export class NodesPage extends LitElement {
   private _onPrefs = () => {
     this._heard = heardWithin();
     this._layers = mapLayers();
+    this._palette = heatPalette();
     this._guessed = showGuessedHops();
     this.requestUpdate();
   };
   /** Which layers the map draws, and whether guessed hops count. */
   @state() private _layers: MapLayers = mapLayers();
   @state() private _layersOpen = false;
+  @state() private _palette = heatPalette();
   @state() private _guessed = showGuessedHops();
   @state() private _hops: DirectHop[] | null = null;
   @state() private _hopStats: DirectHopStats | null = null;
@@ -725,6 +728,12 @@ export class NodesPage extends LitElement {
       cursor: pointer;
     }
 
+    .palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 8px 6px 32px; }
+    .palettes button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 4px 6px; border-radius: 6px;
+      border: 1px solid transparent; background: none; color: var(--primary-text-color); font: inherit; font-size: 11px; cursor: pointer; }
+    .palettes button.on { border-color: var(--primary-color, #03a9f4); }
+    .palettes button:hover { background: rgba(127, 127, 127, 0.12); }
+    .swatch { display: block; width: 100%; height: 8px; border-radius: 4px; }
     .types-menu label.sub { padding-left: 32px; font-size: 12px; }
     .guess-toggle {
       display: inline-flex;
@@ -1169,7 +1178,12 @@ export class NodesPage extends LitElement {
                           @change=${(e: Event) => setMapLayers({ ...this._layers, [k]: (e.target as HTMLInputElement).checked })} />${l}</label>
                         ${k === 'hops' && this._layers.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
                           <input type="checkbox" .checked=${this._guessed}
-                            @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>` : nothing}`)}
+                            @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>` : nothing}
+                        ${k === 'heat' && this._layers.heat ? html`<div class="palettes" role="radiogroup" aria-label="Heatmap colours">
+                          ${Object.entries(HEAT_PALETTES).map(([id, p]) => html`<button role="radio" aria-checked=${id === this._palette}
+                            class=${id === this._palette ? 'on' : ''} title=${p.name} @click=${() => setHeatPalette(id)}>
+                            <span class="swatch" style="background:linear-gradient(90deg, ${p.colours.join(', ')})"></span>${p.name}</button>`)}
+                        </div>` : nothing}`)}
                     </div>` : nothing}
                 </div>
                 <button class="sort-select ${this._replayOn ? 'replay-on' : ''}" aria-pressed=${this._replayOn}
@@ -1530,6 +1544,7 @@ export class NodesPage extends LitElement {
             .replay=${this._replayOn ? this._replay : null}
             ?replayHeat=${this._layers.heat}
             ?hideNodes=${!this._layers.nodes}
+            .heatPalette=${this._palette}
             ?replayHops=${this._layers.hops}
             @node-selected=${(e: CustomEvent<{ node: Contact }>) => { this._mapCard = e.detail.node; }}>
           </meshcore-nodes-map>

@@ -20,3 +20,13 @@ describe('map layers', () => {
     expect(mapLayers()).toEqual({ nodes: false, hops: false, heat: false });
   });
 });
+
+import { heatColour, HEAT_PALETTES } from '../src/components/nodes-map';
+describe('heatmap colours', () => {
+  it('classic matches the tuned ramp; unknown falls back to classic', () => {
+    expect(heatColour('classic')).toEqual(['interpolate', ['linear'], ['heatmap-density'],
+      0, 'rgba(0, 0, 255, 0)', 0.08, 'rgba(0, 0, 255, 0.35)', 0.25, '#00ffff', 0.5, '#00ff00', 0.75, '#ffff00', 1, '#ff0000']);
+    expect(heatColour('nope')).toEqual(heatColour('classic'));
+    expect(Object.keys(HEAT_PALETTES)).toHaveLength(6);
+  });
+});
