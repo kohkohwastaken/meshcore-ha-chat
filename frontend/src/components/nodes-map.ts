@@ -458,7 +458,10 @@ export class NodesMap extends LitElement {
             // Tuned on a real map to match the classic look.
             'heatmap-weight': ['get', 'w'],
             'heatmap-intensity': 0.7,
-            'heatmap-radius': ['interpolate', ['exponential', 1.5], ['zoom'], 5, 45, 7.5, 75, 11, 120],
+            // From county level in, the tuned soft blobs. Zoomed further out they shrink with
+            // the map (halving per zoom level), so each covers the same ground and a whole
+            // region's repeaters don't pile into one red disc.
+            'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 0, 1, 3, 3, 5, 13, 7.5, 75, 11, 120],
             'heatmap-opacity': 0.8,
             'heatmap-color': heatColour(this.heatPalette),
           },

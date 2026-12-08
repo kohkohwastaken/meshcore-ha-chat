@@ -8,6 +8,10 @@ All notable changes to **MeshCore Chat for Home Assistant** are documented here.
 - **Filters fold away on phones.** On narrow screens the Nodes filters (which nodes, types, sort, heard, map shows) sit behind a **Filters** button, which shows how many are set. The header drops from five rows to two, so the map gets far more room. Wide screens are unchanged.
 - **Fixed:** on short screens (such as the Home Assistant phone app) the map spilled over the replay bar, hiding the play buttons and covering the timeline with the legend. The map now keeps a usable size and the page scrolls instead.
 
+## 0.4.18-beta.8
+
+- **Heatmap stays true to scale when zoomed out.** Zoomed out past county level, the heatmap used to keep its blob size, so a whole region's repeaters merged into one big red disc covering several countries. Below county level the blobs now shrink with the map, so the heat stays over the area your repeaters actually cover.
+
 ## 0.4.18-beta.7
 
 - **Your own messages in replay and the heatmap.** Messages you send now show in the replay list and on the map, travelling out from your radio along the repeaters you heard echo them. They also count towards the heatmap and relay counts.
