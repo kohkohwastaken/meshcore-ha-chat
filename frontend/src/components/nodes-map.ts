@@ -21,7 +21,7 @@ interface GlEvent { point: { x: number; y: number }; features?: Array<{ properti
 interface GlMap {
   addSource(id: string, src: unknown): void;
   getSource(id: string): unknown;
-  addLayer(layer: unknown): void;
+  addLayer(layer: unknown, before?: string): void;
   getLayer(id: string): unknown;
   isStyleLoaded?(): boolean;
   getCanvas(): HTMLCanvasElement;
@@ -37,6 +37,17 @@ export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean
 }
 
 const GROUPS_STORAGE_KEY = 'meshcore-nodes-map-groups';
+const DOTS_STORAGE_KEY = 'meshcore-nodes-map-dots';
+const NODE_SOURCE = 'meshcore-chat-nodes';
+const NODE_LAYER = 'meshcore-chat-nodes';
+
+function storedDots(): boolean {
+  try {
+    return localStorage.getItem(DOTS_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
 
 function storedGroups(): boolean {
   try {
@@ -84,6 +95,9 @@ export class NodesMap extends LitElement {
   @state() private _available: boolean | null = null;
   /** Group nearby nodes into numbered circles; off shows every node. Remembered per browser. */
   @state() private _groups = storedGroups();
+  /** Nodes as small dots in one map layer (fast) instead of Home Assistant's labelled pins. */
+  @state() private _dots = storedDots();
+  private _dotsDrawn = false;
   private _ready = false;
   /** Fitted once to real nodes; later node changes (filters, adding a contact) keep the view. */
   private _fitted = false;
@@ -155,6 +169,7 @@ export class NodesMap extends LitElement {
     .controls button.groups {
       font-size: 16px;
     }
+    .controls button.dots.on,
     .controls button.groups.on {
       background: var(--primary-color, #03a9f4);
       color: #fff;
@@ -194,8 +209,11 @@ export class NodesMap extends LitElement {
       this._ready = true;
     }
     if (first || changed.has('_groups')) map.clusterMarkers = this._groups;
-    if (first || changed.has('nodes')) this._drawNodes(map);
-    if (changed.has('selected')) this._markSelected();
+    if (first || changed.has('nodes') || changed.has('_dots')) this._drawNodes(map);
+    if (changed.has('selected')) {
+      this._markSelected();
+      if (this._dotsDrawn) this._drawDots(map);
+    }
     if (first || ['hops', 'nodes', 'home', 'selected'].some((k) => changed.has(k))) this._drawHops(map);
   }
 
@@ -252,6 +270,7 @@ export class NodesMap extends LitElement {
       // The MapLibre map starts a moment after ha-map: wait for it rather than using slow paths.
       this._glWait++;
       clearTimeout(this._glTimer);
+    clearTimeout(this._dotTimer);
       this._glTimer = window.setTimeout(() => this._drawHops(map), 250);
       return;
     }
@@ -300,13 +319,14 @@ export class NodesMap extends LitElement {
         if (!gl.isStyleLoaded?.()) return;
         gl.addSource(HOP_SOURCE, { type: 'geojson', data });
       }
+      const below = gl.getLayer(NODE_LAYER) ? NODE_LAYER : undefined;
       if (!gl.getLayer(HOP_LAYER)) {
         gl.addLayer({ id: HOP_LAYER, type: 'line', source: HOP_SOURCE, filter: ['==', ['get', 'g'], 0],
-          layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } });
+          layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } }, below);
       }
       if (!gl.getLayer(HOP_GUESS_LAYER)) {
         gl.addLayer({ id: HOP_GUESS_LAYER, type: 'line', source: HOP_SOURCE, filter: ['==', ['get', 'g'], 1],
-          paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2] } });
+          paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2] } }, below);
       }
     } catch {
       /* the map is being rebuilt; the next styledata event retries */
@@ -368,6 +388,23 @@ export class NodesMap extends LitElement {
   }
 
   private _drawNodes(map: HaMapElement) {
+    if (this._dots && !(map as unknown as { _forceLeaflet?: boolean })._forceLeaflet) {
+      if (this._gl(map)) {
+        map.entities = [];
+        this._entityNodes = new Map();
+        this._drawDots(map);
+        this._fitOnce();
+        return;
+      }
+      // The map engine starts a moment after ha-map: try again shortly.
+      if (this._dotWait < 40) {
+        this._dotWait++;
+        clearTimeout(this._dotTimer);
+        this._dotTimer = window.setTimeout(() => this._drawNodes(map), 250);
+        return;
+      }
+    }
+    this._clearDots(map);
     const index = contactEntityIndex(this.hass);
     const colours = new Map<string, string>();
     this._entityNodes = new Map();
@@ -384,9 +421,101 @@ export class NodesMap extends LitElement {
     map.entities = entities;
     this._shown = this._entityNodes.size;
     void colourMarkers(map, (id) => colours.get(id)).then(() => this._markSelected());
-    if (!this._fitted && this._entityNodes.size > 0) {
+    this._fitOnce();
+  }
+
+  private _fitOnce() {
+    if (!this._fitted && this._placed().length > 0) {
       this._fitted = true;
       this._fit();
+    }
+  }
+
+  private _dotTimer?: number;
+  private _dotData: GeoJSON | null = null;
+  private _dotByKey = new Map<string, Contact>();
+
+  /** Every placed node as a coloured dot; the selected one bigger with a white ring. */
+  private _drawDots(map: HaMapElement) {
+    const gl = this._gl(map);
+    if (!gl) return;
+    const sel = String(this.selected?.public_key ?? '').toLowerCase();
+    this._dotByKey = new Map();
+    const features = this._placed().map((p) => {
+      const key = String(p.node.public_key ?? '').toLowerCase();
+      this._dotByKey.set(key, p.node);
+      return {
+        type: 'Feature',
+        properties: { k: key, c: TYPE_COLORS[p.node.type] ?? '#9e9e9e', s: key === sel ? 1 : 0,
+          tip: `${p.node.adv_name || key.slice(0, 12)} · ${key.slice(0, 2)}` },
+        geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+      };
+    });
+    // The selected dot last, so it's drawn on top.
+    features.sort((a, b) => a.properties.s - b.properties.s);
+    this._dotData = { type: 'FeatureCollection', features };
+    this._shown = features.length;
+    this._dotsDrawn = true;
+    this._applyDots(gl);
+    if (!this._dotHooked.has(gl)) {
+      this._dotHooked.add(gl);
+      gl.on('styledata', () => { if (this._dotsDrawn) this._applyDots(gl); });
+      gl.on('click', NODE_LAYER, (e: GlEvent) => {
+        const k = String(e.features?.[0]?.properties?.k ?? '');
+        const node = this._dotByKey.get(k);
+        if (node) this.dispatchEvent(new CustomEvent('node-selected', { detail: { node }, bubbles: true, composed: true }));
+      });
+      gl.on('mousemove', NODE_LAYER, (e: GlEvent) => {
+        const f = e.features?.[0];
+        this._tip = f ? { x: e.point.x, y: e.point.y, text: String(f.properties?.tip ?? '') } : null;
+        gl.getCanvas().style.cursor = 'pointer';
+      });
+      gl.on('mouseleave', NODE_LAYER, () => { this._tip = null; gl.getCanvas().style.cursor = ''; });
+    }
+  }
+  /** Maps the dot handlers are attached to (a new map gets them again). */
+  private _dotHooked = new WeakSet<object>();
+  private _dotWait = 0;
+
+  private _applyDots(gl: GlMap) {
+    const data = this._dotData ?? { type: 'FeatureCollection', features: [] };
+    try {
+      const src = gl.getSource(NODE_SOURCE) as { setData?: (d: unknown) => void } | undefined;
+      if (src?.setData) src.setData(data);
+      else {
+        if (!gl.isStyleLoaded?.()) return;
+        gl.addSource(NODE_SOURCE, { type: 'geojson', data });
+      }
+      if (!gl.getLayer(NODE_LAYER)) {
+        gl.addLayer({
+          id: NODE_LAYER, type: 'circle', source: NODE_SOURCE,
+          paint: {
+            'circle-color': ['get', 'c'],
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['case', ['==', ['get', 's'], 1], 7, 3.5], 12, ['case', ['==', ['get', 's'], 1], 10, 6]],
+            'circle-stroke-color': ['case', ['==', ['get', 's'], 1], '#ffffff', 'rgba(0, 0, 0, 0.7)'],
+            'circle-stroke-width': ['case', ['==', ['get', 's'], 1], 3, 1],
+          },
+        });
+      }
+    } catch {
+      /* the map is being rebuilt; the next styledata event retries */
+    }
+  }
+
+  private _clearDots(map: HaMapElement) {
+    if (!this._dotsDrawn) return;
+    this._dotsDrawn = false;
+    this._dotData = null;
+    const gl = this._gl(map);
+    if (gl) this._applyDots(gl);
+  }
+
+  private _toggleDots() {
+    this._dots = !this._dots;
+    try {
+      localStorage.setItem(DOTS_STORAGE_KEY, this._dots ? 'on' : 'off');
+    } catch {
+      // localStorage full or unavailable
     }
   }
 
@@ -453,9 +582,12 @@ export class NodesMap extends LitElement {
         ${this._tip ? html`<div class="hop-tip" style="left:${this._tip.x + 12}px;top:${this._tip.y + 12}px">${this._tip.text}</div>` : nothing}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${() => this._fit()}>⤢</button>
-          <button class="groups ${this._groups ? 'on' : ''}" aria-pressed=${this._groups}
+          <button class="dots ${this._dots ? 'on' : ''}" aria-pressed=${this._dots}
+            title=${this._dots ? 'Dots: tap to show labelled pins' : 'Pins: tap to show nodes as dots'}
+            @click=${() => this._toggleDots()}>${this._dots ? '⁘' : '📍'}</button>
+          ${this._dots ? nothing : html`<button class="groups ${this._groups ? 'on' : ''}" aria-pressed=${this._groups}
             title=${this._groups ? 'Groups on: tap to show every node' : 'Groups off: tap to group nearby nodes'}
-            @click=${() => this._toggleGroups()}>${this._groups ? '◉' : '•'}</button>
+            @click=${() => this._toggleGroups()}>${this._groups ? '◉' : '•'}</button>`}
         </div>
       </div>
       <div class="legend">

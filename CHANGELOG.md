@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.1
+
+- **Nodes as dots on the Nodes map.** Nodes are now small coloured dots drawn as one map layer, instead of a labelled pin per node. On a map of about 600 nodes, panning went from roughly 7 frames a second to over 150 in testing. Hover a dot for its name and key, tap it for its details; the selected node is bigger with a white ring. The new ⁘ / 📍 button on the map switches back to labelled pins (with grouping) if you prefer them; the choice is remembered in this browser.
+- Build tool update (terser) for a Dependabot alert; it doesn't affect the panel itself.
+
 ## 0.4.17
 
 General release of 0.4.17-beta.1 to beta.9.
