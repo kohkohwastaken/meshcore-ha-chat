@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.12
+
+- **Fixed:** on a phone, the Nodes page's **…** menu (and other dropdowns) could open partly off the left of the screen. Dropdowns on the Nodes and Chat pages and the replay Chats menu now nudge themselves back onto the screen.
+
 ## 0.4.18-beta.11
 
 - **Fixed:** turning off *Include guessed hops* had no effect on replay or the heatmap. Guessed hops are now left out of pulses, glow, the heatmap, relay counts and highlighted routes too.

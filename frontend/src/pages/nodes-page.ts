@@ -15,6 +15,7 @@ import { toRoutes, routesIn, relayCounts, type Route } from '../utils/replay';
 import '../components/replay-bar';
 import type { ReplaySettings } from '../components/replay-bar';
 import type { ReplayView } from '../components/nodes-map';
+import { keepMenusOnScreen } from '../utils/keep-on-screen';
 import { playIcon, stopIcon } from '../utils/icons';
 import { HEAT_PALETTES } from '../components/nodes-map';
 import type {
@@ -1107,6 +1108,7 @@ export class NodesPage extends LitElement {
   }
 
   updated(changedProperties: Map<string, unknown>) {
+    keepMenusOnScreen(this.renderRoot);
     super.updated(changedProperties);
     if (this._view === 'map' && this._layers.hops) void this._loadHops();
     if (this._view === 'map' && (this._layers.heat || this._sortBy === 'relayed' || this._sortBy === 'found')) void this._loadRoutes();

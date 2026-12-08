@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from 'lit';
+import { keepMenusOnScreen } from '../utils/keep-on-screen';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Route } from '../utils/replay';
 import { backIcon, forwardIcon, pauseIcon, playIcon } from '../utils/icons';
@@ -51,6 +52,7 @@ export class ReplayBar extends LitElement {
   private _closeChats = () => { this._chatsOpen = false; };
 
   protected updated(changed: Map<string, unknown>): void {
+    keepMenusOnScreen(this.renderRoot, '.menu');
     if (changed.has('routes') && this.routes.length && !this._started) {
       this._started = true;
       // Start a day back, so pressing play shows the last day.

@@ -1,4 +1,5 @@
 import { LitElement, html, css } from 'lit';
+import { keepMenusOnScreen } from '../utils/keep-on-screen';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant, PanelConfig, Contact, Channel, ChatMessage } from '../types';
 import { MessageStore } from '../chat/message-store';
@@ -1162,6 +1163,7 @@ export class ChatPage extends LitElement {
   }
 
   updated(changedProperties: Map<string, unknown>) {
+    keepMenusOnScreen(this.renderRoot);
     if (changedProperties.has('selectedId') || changedProperties.has('conversations')) void this._onRoomOpened();
     if (changedProperties.has('hass') && this.hass && this._messageStore) {
       this._messageStore.setHass(this.hass);
