@@ -745,7 +745,9 @@ export class NodesPage extends LitElement {
 
     .rev-btn { min-width: 34px; cursor: pointer; }
     .replay-on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
-    meshcore-replay-bar.replay { margin-top: 8px; }
+    meshcore-replay-bar.replay { margin-top: 8px; flex: none; }
+    /* On a short screen the map keeps a usable size and the page scrolls, instead of the map spilling over the replay bar. */
+    .content-area.map-view .map-split { min-height: 320px; }
     .trail-row { cursor: default; }
     .list-mode { display: flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 12px; color: var(--secondary-text-color); }
     .list-mode button { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--divider-color, #555); background: none; color: inherit; font: inherit; cursor: pointer; }
@@ -895,7 +897,8 @@ export class NodesPage extends LitElement {
     .content-area.map-view {
       display: flex;
       flex-direction: column;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
 
     .view-switch {

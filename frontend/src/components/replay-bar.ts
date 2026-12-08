@@ -177,6 +177,16 @@ export class ReplayBar extends LitElement {
     .menu .h { padding: 2px 12px 6px; font-size: 12px; color: var(--secondary-text-color); }
     .menu a { color: var(--primary-color, #03a9f4); cursor: pointer; }
     .empty { font-size: 13px; color: var(--secondary-text-color); padding: 6px; }
+    /* Phones: play controls, time and Live on one row, the timeline full width, then speed, trail and chats. */
+    @media (max-width: 600px) {
+      .bar { gap: 8px; padding: 8px; }
+      .when { flex: 1; min-width: 0; text-align: left; }
+      .tl { order: 1; flex: 1 0 100%; min-width: 0; }
+      select, .wrap { order: 2; flex: 1 1 0; min-width: 0; }
+      select { width: 100%; }
+      .wrap .btn { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .menu { width: min(250px, calc(100vw - 40px)); max-height: 50vh; }
+    }
   `;
 
   render() {

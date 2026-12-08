@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.8
+
+- **Replay on phones.** The replay bar now fits a phone screen: play controls, time and Live on one row, the timeline full width, then speed, trail and chats side by side.
+- **Fixed:** on short screens (such as the Home Assistant phone app) the map spilled over the replay bar, hiding the play buttons and covering the timeline with the legend. The map now keeps a usable size and the page scrolls instead.
+
 ## 0.4.18-beta.7
 
 - **Your own messages in replay and the heatmap.** Messages you send now show in the replay list and on the map, travelling out from your radio along the repeaters you heard echo them. They also count towards the heatmap and relay counts.
