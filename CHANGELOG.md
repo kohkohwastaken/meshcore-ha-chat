@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.5
+
+- **Map shows is now a picker:** turn nodes, direct hops and heatmap on or off in any mix (for example heatmap without nodes, or hops and heatmap together). "Include guessed hops" sits under Direct hops. Your previous choice carries over, with nodes on.
+- **Replay Live follows now.** Press **Live** and it stays lit (● Live): the playhead moves with the clock, and new messages appear on the map and in the list as they're heard, without refreshing. Dragging the timeline, ⏮ ⏭ or play leaves Live.
+- **The list can show the latest while you look back.** Away from Live, a toggle above the list switches between **At playhead** and **Latest** (what's been heard recently, kept up to date).
+
 ## 0.4.18-beta.4
 
 - **Replay: a message's journey now ends when you heard it.** Pulses used to set off at the time a message was heard, so after pressing **Live** (or pausing) recent messages were left frozen part-way along their route. Each journey is now played so it reaches your radio at its heard time, which is when it actually arrived. At Live, nothing is still travelling.

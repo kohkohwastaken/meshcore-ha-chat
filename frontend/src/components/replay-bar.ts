@@ -25,6 +25,9 @@ export class ReplayBar extends LitElement {
   @state() private _trail = 3600;
   @state() private _chats: Set<string> | null = null;
   @state() private _chatsOpen = false;
+  /** Following now: the playhead moves with the clock and new messages appear as they're heard. */
+  @state() private _live = false;
+  private _liveTimer = 0;
   private _raf = 0;
   private _last = 0;
   private _started = false;
@@ -40,6 +43,7 @@ export class ReplayBar extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     cancelAnimationFrame(this._raf);
+    clearInterval(this._liveTimer);
     document.removeEventListener('click', this._closeChats);
   }
 
@@ -56,6 +60,25 @@ export class ReplayBar extends LitElement {
   }
 
   get time(): number { return this._t; }
+  get live(): boolean { return this._live; }
+
+  private _setLive(on: boolean) {
+    if (on === this._live) return;
+    this._live = on;
+    clearInterval(this._liveTimer);
+    if (on) {
+      this._stop();
+      this._setT(this._t1);
+      this._liveTimer = window.setInterval(() => this._setT(this._t1), 1000);
+    }
+    this.dispatchEvent(new CustomEvent('replay-live', { detail: { live: on } }));
+  }
+
+  /** A seek by the user leaves Live. */
+  private _seek(t: number) {
+    this._setLive(false);
+    this._setT(t);
+  }
 
   private _setT(t: number) {
     this._t = Math.max(this._t0, Math.min(this._t1, t));
@@ -78,6 +101,7 @@ export class ReplayBar extends LitElement {
   };
 
   private _play() {
+    this._setLive(false);
     if (this._t >= this._t1 - 1) this._setT(this._t0);
     this._playing = true;
     this._last = 0;
@@ -164,15 +188,15 @@ export class ReplayBar extends LitElement {
     const span = Math.max(1, this._t1 - this._t0);
     const when = new Date(this._t * 1000);
     return html`<div class="bar" @keydown=${stopHaKeys}>
-      <button class="round" title="Back 1 hour" aria-label="Back 1 hour" @click=${() => this._setT(this._t - 3600)}>⏮</button>
+      <button class="round" title="Back 1 hour" aria-label="Back 1 hour" @click=${() => this._seek(this._t - 3600)}>⏮</button>
       <button class="round pri" title=${this._playing ? 'Pause' : 'Play'} aria-label=${this._playing ? 'Pause' : 'Play'}
         @click=${() => (this._playing ? this._stop() : this._play())}>${this._playing ? '⏸' : '⏵'}</button>
-      <button class="round" title="Forward 1 hour" aria-label="Forward 1 hour" @click=${() => this._setT(this._t + 3600)}>⏭</button>
+      <button class="round" title="Forward 1 hour" aria-label="Forward 1 hour" @click=${() => this._seek(this._t + 3600)}>⏭</button>
       <span class="when">${when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
         ${when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
       <div class="tl"><canvas></canvas>
         <input type="range" min="0" max="1000" aria-label="Replay time" .value=${String(Math.round(((this._t - this._t0) / span) * 1000))}
-          @input=${(e: Event) => { this._stop(); this._setT(this._t0 + (span * Number((e.target as HTMLInputElement).value)) / 1000); }} /></div>
+          @input=${(e: Event) => { this._stop(); this._seek(this._t0 + (span * Number((e.target as HTMLInputElement).value)) / 1000); }} /></div>
       <select aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
         ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
       <select aria-label="How long hops stay lit" @change=${(e: Event) => { this._trail = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
@@ -187,7 +211,9 @@ export class ReplayBar extends LitElement {
             @change=${(e: Event) => this._toggleChat(id, (e.target as HTMLInputElement).checked)} />${name(id)}<span>${count.toLocaleString()}</span></label>`)}
         </div>` : nothing}
       </div>
-      <button class="btn" @click=${() => { this._stop(); this._setT(this._t1); }}>Live</button>
+      <button class="btn ${this._live ? 'on' : ''}" aria-pressed=${this._live}
+        title=${this._live ? 'Following now: new messages appear as they are heard' : 'Jump to now and follow new messages'}
+        @click=${() => this._setLive(!this._live)}>${this._live ? '● Live' : 'Live'}</button>
     </div>`;
   }
 }

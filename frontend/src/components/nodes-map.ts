@@ -123,6 +123,8 @@ export class NodesMap extends LitElement {
   /** In replay, whether the map shows heat and/or direct hops. */
   @property({ type: Boolean }) replayHeat = false;
   @property({ type: Boolean }) replayHops = false;
+  /** Keep node positions (for hops, heat and pulses) but draw no dots or pins. */
+  @property({ type: Boolean }) hideNodes = false;
   @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
   @property({ attribute: false, hasChanged: (value: unknown, old: unknown) => !old && !!value }) hass?: HomeAssistant;
@@ -293,7 +295,7 @@ export class NodesMap extends LitElement {
       this._ready = true;
     }
     if (first || changed.has('_groups')) map.clusterMarkers = this._groups;
-    if (first || changed.has('nodes') || changed.has('_dots')) this._drawNodes(map);
+    if (first || changed.has('nodes') || changed.has('_dots') || changed.has('hideNodes')) this._drawNodes(map);
     if (changed.has('selected')) {
       // Opening a node (from the bubble or the list) replaces its bubble.
       if (this.selected) this._bubble = null;
@@ -637,6 +639,15 @@ export class NodesMap extends LitElement {
 
   private _drawNodes(map: HaMapElement) {
     this._posById = new Map(this._placed().map((p) => [String(p.node.public_key ?? '').toLowerCase().slice(0, 12), [p.lon, p.lat] as [number, number]]));
+    if (this.hideNodes) {
+      map.entities = [];
+      this._entityNodes = new Map();
+      this._shown = 0;
+      this._clearDots(map);
+      this._bubble = null;
+      this._fitOnce();
+      return;
+    }
     if (this._dots && !(map as unknown as { _forceLeaflet?: boolean })._forceLeaflet) {
       if (this._gl(map)) {
         map.entities = [];
@@ -892,6 +903,7 @@ export class NodesMap extends LitElement {
         <span><span class="dot" style="background:${TYPE_COLORS[4]}"></span>Sensor</span>
         <span>${this.loading
           ? 'Loading...'
+          : this.hideNodes ? 'Nodes hidden'
           : `${this._shown} of ${this.nodes.length} nodes have a known position`}</span>
         ${this.hops ? html`<span title=${this._hopNote()}>
           <span class="dot" style="background:rgb(100,181,246)"></span>Direct hop

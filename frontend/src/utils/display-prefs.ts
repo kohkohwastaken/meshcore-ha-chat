@@ -150,11 +150,23 @@ export function heardFromSecs(within: HeardWithin, now = Date.now(), since = hea
   return Math.floor(now / 1000) - Number(within) * 86400;
 }
 
-/** Nodes map: what it draws besides the nodes. */
-export type MapShows = 'nodes' | 'hops' | 'heat';
+/** Nodes map: which layers it draws. Any mix of nodes, direct hops and heatmap. */
+export interface MapLayers { nodes: boolean; hops: boolean; heat: boolean }
+const MAP_LAYERS_KEY = 'meshcore-map-layers';
+/** The single choice used before layers could be mixed. */
 const MAP_SHOWS_KEY = 'meshcore-map-shows';
-export const mapShows = () => read<MapShows>(MAP_SHOWS_KEY, ['nodes', 'hops', 'heat'], 'nodes');
-export const setMapShows = (v: MapShows) => write(MAP_SHOWS_KEY, v);
+export function mapLayers(): MapLayers {
+  let v: string | null = null;
+  try { v = localStorage.getItem(MAP_LAYERS_KEY); } catch { /* storage unavailable */ }
+  if (v !== null) {
+    const on = new Set(v.split(','));
+    return { nodes: on.has('nodes'), hops: on.has('hops'), heat: on.has('heat') };
+  }
+  const old = read<'nodes' | 'hops' | 'heat'>(MAP_SHOWS_KEY, ['nodes', 'hops', 'heat'], 'nodes');
+  return { nodes: true, hops: old === 'hops', heat: old === 'heat' };
+}
+export const setMapLayers = (l: MapLayers) =>
+  write(MAP_LAYERS_KEY, (['nodes', 'hops', 'heat'] as const).filter((k) => l[k]).join(','));
 const GUESSED_KEY = 'meshcore-map-guessed-hops';
 export const showGuessedHops = () => read<'on' | 'off'>(GUESSED_KEY, ['on', 'off'], 'on') === 'on';
 export const setShowGuessedHops = (v: boolean) => write(GUESSED_KEY, v ? 'on' : 'off');
