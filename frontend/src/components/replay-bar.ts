@@ -1,0 +1,199 @@
+import { LitElement, html, css, nothing } from 'lit';
+import { customElement, property, state } from 'lit/decorators.js';
+import type { Route } from '../utils/replay';
+import { stopHaKeys } from '../utils/stop-ha-keys';
+
+export const SPEEDS: Array<[number, string]> = [[60, '1 min / sec'], [600, '10 min / sec'], [3600, '1 hour / sec'], [21600, '6 hours / sec']];
+export const TRAILS: Array<[number, string]> = [[900, 'Trail: 15 min'], [3600, 'Trail: 1 hour'], [21600, 'Trail: 6 hours'], [86400, 'Trail: 24 hours']];
+
+export interface ReplaySettings { trail: number; speed: number; chats: Set<string> | null }
+
+/**
+ * The replay timeline under the Nodes map: activity bars, play/pause,
+ * speed, trail, chats and Live. Owns the replay clock; fires
+ * `replay-time` every frame while playing (and on any jump) and
+ * `replay-settings` when speed, trail or chats change.
+ */
+@customElement('meshcore-replay-bar')
+export class ReplayBar extends LitElement {
+  @property({ attribute: false }) routes: Route[] = [];
+  /** Chat entity id → display name. */
+  @property({ attribute: false }) chatNames: Map<string, string> = new Map();
+  @state() private _t = 0;
+  @state() private _playing = false;
+  @state() private _speed = 600;
+  @state() private _trail = 3600;
+  @state() private _chats: Set<string> | null = null;
+  @state() private _chatsOpen = false;
+  private _raf = 0;
+  private _last = 0;
+  private _started = false;
+
+  private get _t0() { return this.routes[0]?.t ?? Date.now() / 1000; }
+  private get _t1() { return Math.max(this.routes[this.routes.length - 1]?.t ?? 0, Date.now() / 1000); }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener('click', this._closeChats);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    cancelAnimationFrame(this._raf);
+    document.removeEventListener('click', this._closeChats);
+  }
+
+  private _closeChats = () => { this._chatsOpen = false; };
+
+  protected updated(changed: Map<string, unknown>): void {
+    if (changed.has('routes') && this.routes.length && !this._started) {
+      this._started = true;
+      // Start a day back, so pressing play shows the last day.
+      this._setT(this._t1 - 86400);
+      this._emitSettings();
+    }
+    this._drawBars();
+  }
+
+  get time(): number { return this._t; }
+
+  private _setT(t: number) {
+    this._t = Math.max(this._t0, Math.min(this._t1, t));
+    this.dispatchEvent(new CustomEvent('replay-time', { detail: { t: this._t } }));
+  }
+
+  private _emitSettings() {
+    const detail: ReplaySettings = { trail: this._trail, speed: this._speed, chats: this._chats };
+    this.dispatchEvent(new CustomEvent('replay-settings', { detail }));
+    this.dispatchEvent(new CustomEvent('replay-time', { detail: { t: this._t } }));
+  }
+
+  private _loop = (ts: number) => {
+    if (!this._playing) return;
+    const dt = this._last ? (ts - this._last) / 1000 : 0;
+    this._last = ts;
+    this._setT(this._t + dt * this._speed);
+    if (this._t >= this._t1) { this._stop(); return; }
+    this._raf = requestAnimationFrame(this._loop);
+  };
+
+  private _play() {
+    if (this._t >= this._t1 - 1) this._setT(this._t0);
+    this._playing = true;
+    this._last = 0;
+    this._raf = requestAnimationFrame(this._loop);
+  }
+
+  private _stop() {
+    this._playing = false;
+    cancelAnimationFrame(this._raf);
+  }
+
+  private _visible(): Route[] {
+    return this._chats ? this.routes.filter((r) => this._chats!.has(r.chat)) : this.routes;
+  }
+
+  private _drawBars() {
+    const c = this.renderRoot.querySelector('canvas');
+    if (!c) return;
+    const w = (c.width = c.clientWidth * 2);
+    const h = (c.height = c.clientHeight * 2);
+    const ctx = c.getContext('2d');
+    if (!ctx || !w) return;
+    const span = Math.max(1, this._t1 - this._t0);
+    const bins = new Array(200).fill(0);
+    for (const r of this._visible()) bins[Math.min(199, Math.floor(((r.t - this._t0) / span) * 200))]++;
+    const max = Math.max(1, ...bins);
+    ctx.fillStyle = 'rgba(127, 127, 127, 0.45)';
+    bins.forEach((v, i) => {
+      const bh = v ? Math.max(2, (h - 2) * Math.sqrt(v / max)) : 0;
+      ctx.fillRect((i * w) / 200, h - bh, w / 200 - 1, bh);
+    });
+    const x = ((this._t - this._t0) / span) * w;
+    const tw = (this._trail / span) * w;
+    ctx.fillStyle = 'rgba(3, 169, 244, 0.25)';
+    ctx.fillRect(x - tw, 0, tw, h);
+    ctx.fillStyle = '#03a9f4';
+    ctx.fillRect(x - 1, 0, 3, h);
+  }
+
+  private _chatList(): Array<[string, number]> {
+    const counts = new Map<string, number>();
+    for (const r of this.routes) counts.set(r.chat, (counts.get(r.chat) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1]);
+  }
+
+  private _toggleChat(id: string, on: boolean) {
+    const all = this._chatList().map(([c]) => c);
+    const next = new Set(this._chats ?? all);
+    if (on) next.add(id); else next.delete(id);
+    this._chats = next.size === all.length ? null : next;
+    this._emitSettings();
+  }
+
+  static styles = css`
+    :host { display: block; }
+    .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: var(--card-background-color);
+      border: 1px solid var(--divider-color, #333); border-radius: 10px; }
+    .round { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--divider-color, #444); background: transparent;
+      color: var(--primary-text-color); cursor: pointer; font-size: 13px; }
+    .round.pri { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; }
+    .tl { position: relative; flex: 1; min-width: 180px; height: 40px; }
+    canvas { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 26px; }
+    input[type='range'] { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; }
+    select, .btn { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
+      color: var(--primary-text-color); font: inherit; font-size: 12.5px; cursor: pointer; }
+    .btn.on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
+    .when { font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 128px; text-align: center; }
+    .wrap { position: relative; }
+    .menu { position: absolute; bottom: 42px; right: 0; z-index: 20; width: 250px; max-height: 320px; overflow: auto; padding: 6px 0;
+      background: var(--card-background-color); border: 1px solid var(--divider-color, #444); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }
+    .menu label { display: flex; gap: 8px; align-items: center; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+    .menu label span { margin-left: auto; color: var(--secondary-text-color); font-size: 11px; }
+    .menu .h { padding: 2px 12px 6px; font-size: 12px; color: var(--secondary-text-color); }
+    .menu a { color: var(--primary-color, #03a9f4); cursor: pointer; }
+    .empty { font-size: 13px; color: var(--secondary-text-color); padding: 6px; }
+  `;
+
+  render() {
+    if (!this.routes.length) return html`<div class="bar"><span class="empty">No routes stored yet to replay.</span></div>`;
+    const list = this._chatList();
+    const n = this._chats ? list.filter(([c]) => this._chats!.has(c)).length : list.length;
+    const name = (id: string) => this.chatNames.get(id) ?? id.split('.').pop() ?? id;
+    const label = n === list.length ? 'Chats: all' : n === 0 ? 'Chats: none' : n === 1 ? `Chats: ${name([...this._chats!][0])}` : `Chats: ${n} of ${list.length}`;
+    const span = Math.max(1, this._t1 - this._t0);
+    const when = new Date(this._t * 1000);
+    return html`<div class="bar" @keydown=${stopHaKeys}>
+      <button class="round" title="Back 1 hour" aria-label="Back 1 hour" @click=${() => this._setT(this._t - 3600)}>⏮</button>
+      <button class="round pri" title=${this._playing ? 'Pause' : 'Play'} aria-label=${this._playing ? 'Pause' : 'Play'}
+        @click=${() => (this._playing ? this._stop() : this._play())}>${this._playing ? '⏸' : '⏵'}</button>
+      <button class="round" title="Forward 1 hour" aria-label="Forward 1 hour" @click=${() => this._setT(this._t + 3600)}>⏭</button>
+      <span class="when">${when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
+        ${when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+      <div class="tl"><canvas></canvas>
+        <input type="range" min="0" max="1000" aria-label="Replay time" .value=${String(Math.round(((this._t - this._t0) / span) * 1000))}
+          @input=${(e: Event) => { this._stop(); this._setT(this._t0 + (span * Number((e.target as HTMLInputElement).value)) / 1000); }} /></div>
+      <select aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
+        ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
+      <select aria-label="How long hops stay lit" @change=${(e: Event) => { this._trail = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
+        ${TRAILS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._trail}>${l}</option>`)}</select>
+      <div class="wrap" @click=${(e: Event) => e.stopPropagation()}>
+        <button class="btn ${n === list.length ? '' : 'on'}" aria-haspopup="true" aria-expanded=${this._chatsOpen}
+          @click=${() => { this._chatsOpen = !this._chatsOpen; }}>${label} ▾</button>
+        ${this._chatsOpen ? html`<div class="menu">
+          <div class="h"><a @click=${() => { this._chats = null; this._emitSettings(); }}>All</a> ·
+            <a @click=${() => { this._chats = new Set(); this._emitSettings(); }}>None</a></div>
+          ${list.map(([id, count]) => html`<label><input type="checkbox" .checked=${!this._chats || this._chats.has(id)}
+            @change=${(e: Event) => this._toggleChat(id, (e.target as HTMLInputElement).checked)} />${name(id)}<span>${count.toLocaleString()}</span></label>`)}
+        </div>` : nothing}
+      </div>
+      <button class="btn" @click=${() => { this._stop(); this._setT(this._t1); }}>Live</button>
+    </div>`;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'meshcore-replay-bar': ReplayBar;
+  }
+}

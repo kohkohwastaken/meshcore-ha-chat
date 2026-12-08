@@ -154,3 +154,40 @@ def direct_hops(messages: Iterable[dict], contacts: Iterable[dict], *, since: fl
                 if a and b:
                     add(a, b, ga or gb)
     return {"hops": sorted(hops.values(), key=lambda h: -h["count"]), "stats": stats}
+
+
+def route_events(messages_by_chat: dict[str, Iterable[dict]], contacts: Iterable[dict], *, since: float = 0,
+                 now: float | None = None, limit: int = 20000) -> dict:
+    """Every heard route with its time, chat and sender, hops resolved to nodes.
+
+    For replaying traffic. Each event: ``[t, chat, sender, sender_id, hops]``
+    where ``hops`` is a list of ``[node_id, guessed]`` or ``None`` for a hop
+    that couldn't be placed, in order from the sender towards us.
+    """
+    now = now if now is not None else datetime.now().timestamp()
+    nodes = _Nodes(contacts, now)
+    events: list[list] = []
+    for chat, messages in messages_by_chat.items():
+        for m in messages:
+            if m.get("outgoing"):
+                continue
+            t = _ts(m.get("timestamp"))
+            if t is None or t < since:
+                continue
+            sender_name = m.get("sender") or ""
+            sender = nodes.by_name.get(sender_name)
+            seen: set[tuple[str, ...]] = set()
+            for e in (m.get("rx_log_data") or [])[:MAX_PATHS_PER_MESSAGE]:
+                if not isinstance(e, dict) or e.get("synthesized"):
+                    continue
+                path = e.get("path_nodes")
+                if not isinstance(path, list) or not path or not all(isinstance(p, str) for p in path):
+                    continue
+                key = tuple(path)
+                if key in seen:
+                    continue
+                seen.add(key)
+                hops = [[nid, g] if nid else None for nid, g in _resolve(path, sender, nodes)]
+                events.append([round(t, 1), chat, sender_name, sender, hops])
+    events.sort(key=lambda ev: ev[0])
+    return {"events": events[-limit:], "truncated": len(events) > limit}

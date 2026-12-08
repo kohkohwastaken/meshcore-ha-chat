@@ -151,9 +151,9 @@ export function heardFromSecs(within: HeardWithin, now = Date.now(), since = hea
 }
 
 /** Nodes map: what it draws besides the nodes. */
-export type MapShows = 'nodes' | 'hops';
+export type MapShows = 'nodes' | 'hops' | 'heat';
 const MAP_SHOWS_KEY = 'meshcore-map-shows';
-export const mapShows = () => read<MapShows>(MAP_SHOWS_KEY, ['nodes', 'hops'], 'nodes');
+export const mapShows = () => read<MapShows>(MAP_SHOWS_KEY, ['nodes', 'hops', 'heat'], 'nodes');
 export const setMapShows = (v: MapShows) => write(MAP_SHOWS_KEY, v);
 const GUESSED_KEY = 'meshcore-map-guessed-hops';
 export const showGuessedHops = () => read<'on' | 'off'>(GUESSED_KEY, ['on', 'off'], 'on') === 'on';

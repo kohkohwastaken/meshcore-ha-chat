@@ -2,6 +2,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, HomeAssistant } from '../types';
 import type { DirectHop, DirectHopStats } from '../api';
+import { glowAt, pulsesAt, relayCounts, routesIn, type Route } from '../utils/replay';
 import {
   NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters, usePointTooltips,
   type HaMapElement,
@@ -14,6 +15,21 @@ const FALLBACK_HOPS = 120;
 const HOP_SOURCE = 'meshcore-chat-hops';
 const HOP_LAYER = 'meshcore-chat-hops';
 const HOP_GUESS_LAYER = 'meshcore-chat-hops-guessed';
+const HEAT_SOURCE = 'meshcore-chat-heat';
+const HEAT_LAYER = 'meshcore-chat-heat';
+const PULSE_SOURCE = 'meshcore-chat-pulses';
+const PULSE_LINE_LAYER = 'meshcore-chat-pulse-tails';
+const PULSE_DOT_LAYER = 'meshcore-chat-pulse-dots';
+
+/** Classic five-colour heat: blue → cyan → green → yellow → red, see-through where quiet. */
+export const HEAT_COLOUR = [
+  'interpolate', ['linear'], ['heatmap-density'],
+  0, 'rgba(0, 0, 255, 0)', 0.08, 'rgba(0, 0, 255, 0.35)', 0.25, 'rgb(0, 255, 255)',
+  0.5, 'rgb(0, 255, 0)', 0.75, 'rgb(255, 255, 0)', 1, 'rgb(255, 0, 0)',
+];
+
+/** Replay settings the map draws with. */
+export interface ReplayView { trail: number; speed: number; chats: Set<string> | null }
 
 type GeoJSON = { type: 'FeatureCollection'; features: unknown[] };
 interface GlEvent { point: { x: number; y: number }; features?: Array<{ properties?: Record<string, unknown> }> }
@@ -98,6 +114,15 @@ export class NodesMap extends LitElement {
   @property({ attribute: false }) selected: Contact | null = null;
   /** Direct hops to draw as lines (null = none). */
   @property({ attribute: false }) hops: DirectHop[] | null = null;
+  /** Heard routes for the heatmap (already limited to the Heard period), or null for no heatmap. */
+  @property({ attribute: false }) heatRoutes: Route[] | null = null;
+  /** All heard routes, for replay. */
+  @property({ attribute: false }) routes: Route[] = [];
+  /** Replay on: heat, hop lines and pulses follow `replayFrame(t)` instead. */
+  @property({ attribute: false }) replay: ReplayView | null = null;
+  /** In replay, whether the map shows heat and/or direct hops. */
+  @property({ type: Boolean }) replayHeat = false;
+  @property({ type: Boolean }) replayHops = false;
   @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
   @property({ attribute: false, hasChanged: (value: unknown, old: unknown) => !old && !!value }) hass?: HomeAssistant;
@@ -275,7 +300,13 @@ export class NodesMap extends LitElement {
       this._markSelected();
       if (this._dotsDrawn) this._drawDots(map);
     }
-    if (first || ['hops', 'nodes', 'home', 'selected'].some((k) => changed.has(k))) this._drawHops(map);
+    if (!this.replay && (first || ['hops', 'nodes', 'home', 'selected', 'replay'].some((k) => changed.has(k)))) this._drawHops(map);
+    if (!this.replay && (first || ['heatRoutes', 'nodes', 'replay'].some((k) => changed.has(k)))) this._drawHeat(map);
+    if (changed.has('replay') || changed.has('replayHeat') || changed.has('replayHops') || changed.has('routes')) {
+      this._peak = null;
+      if (!this.replay) this._setPulses([]);
+      else if (this._replayT !== null) this.replayFrame(this._replayT, true);
+    }
   }
 
   /** Hops drawn last time (after limits and positions). */
@@ -371,6 +402,159 @@ export class NodesMap extends LitElement {
     }
   }
 
+  // ── Heatmap and replay ──────────────────────────────────────────────
+
+  private _heatData: GeoJSON | null = null;
+  private _pulseData: GeoJSON | null = null;
+  private _replayT: number | null = null;
+  private _lastHopsAt = 0;
+  private _peak: number | null = null;
+
+  /** Heat from how often each node relayed in the Heard period (linear, like a classic heatmap). */
+  private _drawHeat(map: HaMapElement) {
+    const gl = this._gl(map);
+    if (!gl) return;
+    if (!this.heatRoutes) { this._setHeat(gl, null); return; }
+    const counts = relayCounts(this.heatRoutes);
+    const max = Math.max(1, ...counts.values());
+    // Every relaying node counts at least 30%, busier ones more: where repeaters
+    // cluster and carry traffic glows, as in a classic heatmap.
+    this._setHeat(gl, [...counts].map(([id, n]) => [id, Math.max(0.3, n / max)] as [string, number]));
+  }
+
+  private _setHeat(gl: GlMap, weights: Array<[string, number]> | null) {
+    const features = (weights ?? []).flatMap(([id, w]) => {
+      const p = this._posById.get(id);
+      return p ? [{ type: 'Feature', properties: { w: Math.min(1, w) }, geometry: { type: 'Point', coordinates: p } }] : [];
+    });
+    this._heatData = { type: 'FeatureCollection', features };
+    try {
+      const src = gl.getSource(HEAT_SOURCE) as { setData?: (d: unknown) => void } | undefined;
+      if (src?.setData) src.setData(this._heatData);
+      else if (gl.isStyleLoaded?.()) gl.addSource(HEAT_SOURCE, { type: 'geojson', data: this._heatData });
+      else return;
+      if (!gl.getLayer(HEAT_LAYER)) {
+        const below = [HOP_LAYER, HOP_GUESS_LAYER, NODE_LAYER].find((id) => gl.getLayer(id));
+        gl.addLayer({
+          id: HEAT_LAYER, type: 'heatmap', source: HEAT_SOURCE,
+          paint: {
+            // Tuned on a real map to match the classic look.
+            'heatmap-weight': ['get', 'w'],
+            'heatmap-intensity': 0.7,
+            'heatmap-radius': ['interpolate', ['exponential', 1.5], ['zoom'], 5, 45, 7.5, 75, 11, 120],
+            'heatmap-opacity': 0.8,
+            'heatmap-color': HEAT_COLOUR,
+          },
+        }, below);
+      }
+    } catch {
+      /* map rebuilding; drawn again on the next change */
+    }
+  }
+
+  /** The busiest node in any trail-long stretch: a fixed scale so replay brightness doesn't jump. */
+  private _replayPeak(): number {
+    if (this._peak !== null) return this._peak;
+    const r = this.replay;
+    if (!r || !this.routes.length) return 1;
+    let best = 1;
+    const t0 = this.routes[0].t;
+    const t1 = this.routes[this.routes.length - 1].t;
+    for (let t = t0 + r.trail; t <= t1 + r.trail; t += r.trail / 2) {
+      for (const v of relayCounts(routesIn(this.routes, t - r.trail, t, r.chats)).values()) best = Math.max(best, v);
+    }
+    this._peak = best * 0.6;
+    return this._peak;
+  }
+
+  /** Draw the replay at time t: heat glowing as pulses reach each repeater, pulses, and recent hops. */
+  replayFrame(t: number, force = false) {
+    this._replayT = t;
+    const r = this.replay;
+    const map = this._map();
+    const gl = map && this._gl(map);
+    if (!r || !gl) return;
+    const placed = (id: string) => this._posById.has(id);
+    const travelling = routesIn(this.routes, t - (40 * 0.35 * r.speed) - r.trail, t, r.chats);
+    if (this.replayHeat) {
+      const glow = glowAt(travelling, t, r.trail, r.speed, placed);
+      const peak = this._replayPeak();
+      // Same floor as the still heatmap, but faded in and out with the glow so nothing pops.
+      this._setHeat(gl, [...glow].map(([id, g]) => [id, Math.min(1, g) * Math.max(0.3, Math.min(1, g / peak))]));
+    } else this._setHeat(gl, null);
+    this._setPulses(pulsesAt(routesIn(this.routes, t - 41 * 0.35 * r.speed, t, r.chats), t, r.speed, (id) => this._posById.get(id) ?? null));
+    const now = performance.now();
+    if (force || now - this._lastHopsAt > 250) {
+      this._lastHopsAt = now;
+      this._replayHops(gl, t);
+    }
+  }
+
+  /** Hop lines used within the trail, fading with age. */
+  private _replayHops(gl: GlMap, t: number) {
+    const r = this.replay!;
+    const lines = new Map<string, { a: [number, number]; b: [number, number]; n: number; last: number; g: number }>();
+    if (this.replayHops) {
+      for (const route of routesIn(this.routes, t - r.trail, t, r.chats)) {
+        const pts = route.chain.filter((h): h is NonNullable<typeof h> => !!h && this._posById.has(h.id));
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const x = pts[i];
+          const y = pts[i + 1];
+          if (x.id === y.id) continue;
+          const k = x.id < y.id ? `${x.id}|${y.id}` : `${y.id}|${x.id}`;
+          const v = lines.get(k) ?? { a: this._posById.get(x.id)!, b: this._posById.get(y.id)!, n: 0, last: 0, g: 0 };
+          v.n++;
+          v.last = Math.max(v.last, route.t);
+          if (x.guessed || y.guessed) v.g++;
+          lines.set(k, v);
+        }
+      }
+    }
+    const max = Math.max(1, ...[...lines.values()].map((v) => v.n));
+    this._hopData = {
+      type: 'FeatureCollection',
+      features: [...lines.values()].map((v) => {
+        const age = Math.min(1, (t - v.last) / r.trail);
+        return {
+          type: 'Feature',
+          properties: { c: age < 0.1 ? '#e3f2fd' : '#64b5f6', w: 1 + 3 * Math.log1p(v.n) / Math.log1p(max), g: v.g * 2 > v.n ? 1 : 0, o: Math.max(0.08, 1 - age), tip: '' },
+          geometry: { type: 'LineString', coordinates: [v.a, v.b] },
+        };
+      }),
+    };
+    this._applyHops(gl);
+  }
+
+  private _setPulses(pulses: ReturnType<typeof pulsesAt>) {
+    const map = this._map();
+    const gl = map && this._gl(map);
+    if (!gl) return;
+    this._pulseData = {
+      type: 'FeatureCollection',
+      features: pulses.flatMap((p) => [
+        { type: 'Feature', properties: { f: p.fade }, geometry: { type: 'LineString', coordinates: p.tail } },
+        { type: 'Feature', properties: { f: p.fade }, geometry: { type: 'Point', coordinates: p.at } },
+      ]),
+    };
+    try {
+      const src = gl.getSource(PULSE_SOURCE) as { setData?: (d: unknown) => void } | undefined;
+      if (src?.setData) src.setData(this._pulseData);
+      else if (gl.isStyleLoaded?.()) gl.addSource(PULSE_SOURCE, { type: 'geojson', data: this._pulseData });
+      else return;
+      if (!gl.getLayer(PULSE_LINE_LAYER)) {
+        gl.addLayer({ id: PULSE_LINE_LAYER, type: 'line', source: PULSE_SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
+          layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffeb3b', 'line-width': 2.5, 'line-opacity': ['*', 0.8, ['get', 'f']] } });
+      }
+      if (!gl.getLayer(PULSE_DOT_LAYER)) {
+        gl.addLayer({ id: PULSE_DOT_LAYER, type: 'circle', source: PULSE_SOURCE, filter: ['==', ['geometry-type'], 'Point'],
+          paint: { 'circle-radius': 5, 'circle-color': '#ffeb3b', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+            'circle-opacity': ['get', 'f'], 'circle-stroke-opacity': ['get', 'f'] } });
+      }
+    } catch {
+      /* map rebuilding */
+    }
+  }
+
   private _applyHops(gl: GlMap) {
     const data = this._hopData ?? { type: 'FeatureCollection', features: [] };
     try {
@@ -383,11 +567,11 @@ export class NodesMap extends LitElement {
       const below = gl.getLayer(NODE_LAYER) ? NODE_LAYER : undefined;
       if (!gl.getLayer(HOP_LAYER)) {
         gl.addLayer({ id: HOP_LAYER, type: 'line', source: HOP_SOURCE, filter: ['==', ['get', 'g'], 0],
-          layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'] } }, below);
+          layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-opacity': ['coalesce', ['get', 'o'], 1] } }, below);
       }
       if (!gl.getLayer(HOP_GUESS_LAYER)) {
         gl.addLayer({ id: HOP_GUESS_LAYER, type: 'line', source: HOP_SOURCE, filter: ['==', ['get', 'g'], 1],
-          paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2] } }, below);
+          paint: { 'line-color': ['get', 'c'], 'line-width': ['get', 'w'], 'line-dasharray': [2, 2], 'line-opacity': ['coalesce', ['get', 'o'], 1] } }, below);
       }
     } catch {
       /* the map is being rebuilt; the next styledata event retries */
@@ -448,7 +632,11 @@ export class NodesMap extends LitElement {
     return this.nodes.map(position).filter((p): p is Placed => p !== null);
   }
 
+  /** Node id (key prefix) → [lon, lat] for every placed node. */
+  private _posById = new Map<string, [number, number]>();
+
   private _drawNodes(map: HaMapElement) {
+    this._posById = new Map(this._placed().map((p) => [String(p.node.public_key ?? '').toLowerCase().slice(0, 12), [p.lon, p.lat] as [number, number]]));
     if (this._dots && !(map as unknown as { _forceLeaflet?: boolean })._forceLeaflet) {
       if (this._gl(map)) {
         map.entities = [];

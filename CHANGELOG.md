@@ -2,6 +2,16 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.3
+
+- **Heatmap on the Nodes map** (Map shows: heatmap): where your heard messages were relayed, in the classic five colours (blue → cyan → green → yellow → red). Every relaying repeater counts, busier ones more. Follows the Heard period. Drawn by the map itself, so it stays smooth.
+- **Replay** (⏵ Replay next to Map shows): plays back the routes of your stored messages.
+  - A timeline under the map with bars for how busy each moment was; drag it, or play at 1 minute, 10 minutes, 1 hour or 6 hours per second. ⏮ ⏭ jump an hour; **Live** jumps to now.
+  - Each message sends a pulse travelling hop by hop along its route. With the heatmap, a repeater glows as the pulse reaches it and fades over the **trail** (15 minutes to 24 hours); with direct hops, hops light up and fade the same way.
+  - **Chats** chooses which chats to replay.
+  - The list on the left shows the messages heard in the trail.
+- **Map list sorting:** sort by most relayed or newest seen (when a node first appears in your stored routes), as well as last heard, name and key; and a ↓ / ↑ button to reverse the order. Name sorting ignores leading emoji. With the heatmap on, each row shows how many messages it relayed.
+
 ## 0.4.18-beta.2
 
 - **Tapping a dot shows its name first.** A small bubble above the dot shows the node's name, type, key and when it was last heard, with a › button; tap the bubble to open the full details. Tap empty map to close it. (Labelled pins and the list still open details straight away.)

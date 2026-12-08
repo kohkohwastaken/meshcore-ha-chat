@@ -1,0 +1,39 @@
+import { describe, it, expect } from 'vitest';
+import { toRoutes, routesIn, relayCounts, glowAt, pulsesAt } from '../src/utils/replay';
+import type { RouteEvent } from '../src/api';
+
+const ev: RouteEvent[] = [
+  [100, 'a', 'Alice', 's', [['r1', false], null, ['r2', true]]],
+  [200, 'b', 'Bob', null, [['r1', false]]],
+  [300, 'a', 'Cat', null, [['r2', false]]],
+];
+const R = toRoutes(ev);
+const placed = (id: string) => ['s', 'r1', 'r2'].includes(id);
+const pos = (id: string): [number, number] | null => ({ s: [0, 0], r1: [0, 1], r2: [0, 2] } as Record<string, [number, number]>)[id] ?? null;
+
+describe('replay helpers', () => {
+  it('filters by time and chat', () => {
+    expect(routesIn(R, 150, 300).map((r) => r.sender)).toEqual(['Bob', 'Cat']);
+    expect(routesIn(R, 0, 1000, new Set(['a'])).map((r) => r.sender)).toEqual(['Alice', 'Cat']);
+  });
+  it('counts relays, not senders', () => {
+    expect(Object.fromEntries(relayCounts(R))).toEqual({ r1: 2, r2: 2 });
+  });
+  it('a relay only glows once the pulse reaches it, then fades', () => {
+    const speed = 100; // 35 s per hop
+    const before = glowAt([R[0]], 100 + 20, 3600, speed, placed); // pulse between s and r1
+    expect(before.has('r1')).toBe(false);
+    const reached = glowAt([R[0]], 100 + 35 + 20, 3600, speed, placed);
+    expect(reached.get('r1')).toBeGreaterThan(0.3);
+    expect(reached.has('r2')).toBe(false); // r2 is the next placed hop, reached at 70 s
+    expect(glowAt([R[0]], 100 + 35 + 60, 3600, speed, placed).get('r1')).toBeGreaterThan(0.9);
+    const faded = glowAt([R[0]], 100 + 35 + 3500, 3600, speed, placed);
+    expect(faded.get('r1')!).toBeLessThan(0.01);
+  });
+  it('pulse moves hop by hop and then fades out', () => {
+    const speed = 100;
+    const mid = pulsesAt([R[0]], 100 + 17.5, speed, pos)[0];
+    expect(mid.at[1]).toBeCloseTo(0.5);
+    expect(pulsesAt([R[0]], 100 + 35 * 3, speed, pos)).toEqual([]);
+  });
+});

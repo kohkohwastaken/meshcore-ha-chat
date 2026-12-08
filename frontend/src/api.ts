@@ -1251,3 +1251,14 @@ export function setStorage(hass: HomeAssistant, settings: StorageSettings): Prom
 export function clearChatHistory(hass: HomeAssistant, entityId: string): Promise<{ cleared: boolean }> {
   return hass.callWS<{ cleared: boolean }>({ type: 'meshcore_chat/storage_clear_chat', entity_id: entityId });
 }
+
+/** One heard route: time (s), chat entity, sender name, sender node id or null, hops ([node id, guessed] or null). */
+export type RouteEvent = [number, string, string, string | null, Array<[string, boolean] | null>];
+/** Every stored heard route, oldest first, for the Nodes map heatmap and replay. */
+export async function getRouteEvents(hass: HomeAssistant, since = 0): Promise<{ events: RouteEvent[]; truncated: boolean } | null> {
+  try {
+    return await hass.callWS<{ events: RouteEvent[]; truncated: boolean }>({ type: 'meshcore_chat/route_events', since });
+  } catch {
+    return null;
+  }
+}

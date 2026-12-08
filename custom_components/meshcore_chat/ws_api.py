@@ -478,6 +478,7 @@ def async_register_ws_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_search_stored_messages)
     websocket_api.async_register_command(hass, ws_get_messages_around)
     websocket_api.async_register_command(hass, ws_direct_hops)
+    websocket_api.async_register_command(hass, ws_route_events)
     websocket_api.async_register_command(hass, ws_storage_get)
     websocket_api.async_register_command(hass, ws_storage_set)
     websocket_api.async_register_command(hass, ws_storage_clear_chat)
@@ -5068,3 +5069,24 @@ async def ws_storage_clear_chat(hass: HomeAssistant, connection: websocket_api.A
         return
     existed = await store.delete_conversation(msg["entity_id"])
     connection.send_result(msg["id"], {"cleared": existed})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "meshcore_chat/route_events",
+        vol.Optional("since", default=0): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_route_events(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Every stored heard route with its time, for the Nodes map replay and heatmap."""
+    from .mesh_hops import route_events
+
+    store = _get_store(hass, None)
+    contacts = await _get_contacts_via_service(hass, msg.get("entry_id"))
+    if store is None or contacts is None:
+        connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
+        return
+    by_chat = {eid: await store.load_all(eid) for eid in list(store.get_message_index().keys())}
+    connection.send_result(msg["id"], route_events(by_chat, contacts, since=msg["since"]))

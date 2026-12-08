@@ -24,6 +24,7 @@ The panel has five tabs. On a phone they move to a bar along the bottom.
 - **Rooms** (room servers): opening one logs you in and catches you up on posts you missed, showing who wrote each post. Nothing is sent in the background: use ⟳ Check for new posts when you want an update. The panel warns you if you're read-only or if the room has stopped sending to you.
 - **Search** within a conversation, unread counts, and delivery status (Sent, Repeated, Waiting) with Resend.
 - **Favourites**: star channels, rooms or DMs (the ☆ on hover, or ⋯ → Add to favourites) to pin them in a ★ Favourites section at the top of the chat list. Saved per Home Assistant user, so they follow you between devices.
+- **Nodes map heatmap and replay**: see where your messages were relayed as a heatmap, or replay them over time, with pulses travelling hop by hop and repeaters glowing as they're reached.
 - **Spam filter** (Settings → Spam filter, ⋯ → Spam filter in a chat, or tap a message → Mark as spam): rules built from words or phrases (contains or whole word), regex, sender name or sender key, in nested And/Or groups, each applying to the chats you pick. A preview shows what a rule would hide before you save it. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're only deleted if Message storage is set to delete spam, and **Not spam** undoes it. Share rules with other people by exporting and importing them as JSON. One shared rule set for everyone using this Home Assistant. Off by default.
 
 ### 👥 Contacts

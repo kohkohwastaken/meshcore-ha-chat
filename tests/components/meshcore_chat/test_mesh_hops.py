@@ -63,3 +63,21 @@ def test_bad_input_is_ignored():
     msgs = [{"timestamp": "nope"}, {"timestamp": "2027-01-15T08:00:00+00:00", "rx_log_data": [{"path_nodes": [1, None]}, "x"]}]
     r = direct_hops(msgs, [{"public_key": None}, {"public_key": "ab", "adv_lat": "x"}], now=NOW)
     assert r["hops"] == []
+
+
+def test_route_events_in_time_order_with_unplaced_hops():
+    from custom_components.meshcore_chat.mesh_hops import route_events
+
+    near2 = c("bb98", "B twin", 51.36, 0.46)
+    chats = {
+        "binary_sensor.x_ch_0_messages": [msg(["aa", "bb"], t="2027-01-15T09:00:00+00:00"), msg(["aa"], outgoing=True)],
+        "binary_sensor.x_ch_1_messages": [msg(["aa"], sender="Nobody", t="2027-01-15T08:00:00+00:00")],
+    }
+    r = route_events(chats, [A, B, near2, ALICE], now=NOW)
+    first, second = r["events"]
+    assert first[1] == "binary_sensor.x_ch_1_messages" and first[3] is None
+    assert first[4] == [["aa1100000000", False]]
+    assert second[2] == "Alice" and second[3] == "cc3300000000"
+    assert second[4][0] == ["aa1100000000", False] and second[4][1] is None  # bb is ambiguous here
+    assert r["truncated"] is False
+    assert route_events(chats, [A], since=4_000_000_000, now=NOW)["events"] == []

@@ -9,8 +9,12 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, Channel, HomeAssistant, PanelConfig } from '../types';
 import {
-  getContactsPaginated, getNodeCounts, clearStaleNodes, getDirectHops,
+  getContactsPaginated, getNodeCounts, clearStaleNodes, getDirectHops, getRouteEvents,
 } from '../api';
+import { toRoutes, routesIn, relayCounts, type Route } from '../utils/replay';
+import '../components/replay-bar';
+import type { ReplaySettings } from '../components/replay-bar';
+import type { ReplayView } from '../components/nodes-map';
 import type {
   PrimaryCategory, TypeCounts, NodeCounts, DirectHop, DirectHopStats,
 } from '../api';
@@ -168,7 +172,83 @@ export class NodesPage extends LitElement {
   private _mapLoadSeq = 0;
 
   // ─── Sort state ─────────────────────────────────────────────────────
-  @state() private _sortBy: 'last_heard' | 'name' | 'prefix' = 'last_heard';
+  @state() private _sortBy: 'last_heard' | 'name' | 'prefix' | 'relayed' | 'found' = 'last_heard';
+  /** Map list order reversed. */
+  @state() private _sortRev = false;
+  /** Server-side list sort (the map-only sorts fall back to last heard). */
+  private get _serverSort(): 'last_heard' | 'name' | 'prefix' {
+    return this._sortBy === 'relayed' || this._sortBy === 'found' ? 'last_heard' : this._sortBy;
+  }
+
+  // ── Heatmap and replay ──
+  /** Every stored heard route (loaded when the heatmap, replay or a relay sort needs it). */
+  @state() private _routes: Route[] = [];
+  private _routesLoadedAt = 0;
+  @state() private _replayOn = false;
+  @state() private _replay: ReplayView | null = null;
+  /** Routes heard in the replay trail, for the list (refreshed a few times a second). */
+  @state() private _trail: Route[] = [];
+  private _trailAt = 0;
+
+  private async _loadRoutes(force = false) {
+    if (!this.hass) return;
+    if (!force && Date.now() - this._routesLoadedAt < 60_000) return;
+    this._routesLoadedAt = Date.now();
+    const r = await getRouteEvents(this.hass);
+    if (r) this._routes = toRoutes(r.events);
+  }
+
+  private _routesMemo: { routes: Route[]; heard: HeardWithin; out: Route[] } | null = null;
+  /** Routes within the Heard period (the same array until inputs change). */
+  private _heardRoutes(): Route[] {
+    const m = this._routesMemo;
+    if (m && m.routes === this._routes && m.heard === this._heard) return m.out;
+    const out = routesIn(this._routes, heardFromSecs(this._heard), Infinity);
+    this._routesMemo = { routes: this._routes, heard: this._heard, out };
+    return out;
+  }
+
+  private _relayMemo: { routes: Route[]; counts: Map<string, number>; first: Map<string, number>; last: Map<string, number> } | null = null;
+  private _relayStats() {
+    const routes = this._heardRoutes();
+    if (this._relayMemo?.routes === routes) return this._relayMemo;
+    const first = new Map<string, number>();
+    const last = new Map<string, number>();
+    for (const r of this._routes) for (const h of r.chain) if (h) { if (!first.has(h.id)) first.set(h.id, r.t); last.set(h.id, r.t); }
+    this._relayMemo = { routes, counts: relayCounts(routes), first, last };
+    return this._relayMemo;
+  }
+
+  private _chatNames(): Map<string, string> {
+    const m = new Map<string, string>();
+    for (const r of this._routes) {
+      if (m.has(r.chat)) continue;
+      const f = String(this.hass?.states[r.chat]?.attributes?.friendly_name ?? r.chat.split('.').pop());
+      m.set(r.chat, f.replace(/ Messages$/, '').replace(/^MeshCore .*?\) /, ''));
+    }
+    return m;
+  }
+
+  private _toggleReplay() {
+    this._replayOn = !this._replayOn;
+    if (this._replayOn) {
+      void this._loadRoutes(true);
+      if (this._mapShows === 'nodes') setMapShows('heat');
+    } else {
+      this._replay = null;
+      this._trail = [];
+    }
+  }
+
+  private _onReplayTime(t: number) {
+    const map = this.renderRoot.querySelector('meshcore-nodes-map') as (HTMLElement & { replayFrame?: (t: number) => void }) | null;
+    map?.replayFrame?.(t);
+    const now = performance.now();
+    if (now - this._trailAt > 400 && this._replay) {
+      this._trailAt = now;
+      this._trail = routesIn(this._routes, t - this._replay.trail, t, this._replay.chats).slice(-80).reverse();
+    }
+  }
 
   private _searchTimer?: ReturnType<typeof setTimeout>;
 
@@ -609,6 +689,11 @@ export class NodesPage extends LitElement {
       white-space: nowrap;
     }
 
+    .rev-btn { min-width: 34px; cursor: pointer; }
+    .replay-on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
+    meshcore-replay-bar.replay { margin-top: 8px; }
+    .trail-row { cursor: default; }
+
     .map-row:hover {
       background: rgba(127, 127, 127, 0.12);
     }
@@ -918,6 +1003,7 @@ export class NodesPage extends LitElement {
   updated(changedProperties: Map<string, unknown>) {
     super.updated(changedProperties);
     if (this._view === 'map' && this._mapShows === 'hops') void this._loadHops();
+    if (this._view === 'map' && (this._mapShows === 'heat' || this._sortBy === 'relayed' || this._sortBy === 'found')) void this._loadRoutes();
     // A node picked on the map: bring its row into view in the list.
     if (changedProperties.has('_mapCard') && this._mapCard) {
       (this.renderRoot.querySelector('.map-row.on') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
@@ -1000,13 +1086,19 @@ export class NodesPage extends LitElement {
             <select class="sort-select" aria-label="Sort by"
               .value=${this._sortBy}
               @change=${(e: Event) => {
-                this._sortBy = (e.target as HTMLSelectElement).value as 'last_heard' | 'name' | 'prefix';
+                this._sortBy = (e.target as HTMLSelectElement).value as typeof this._sortBy;
+                if (this._sortBy === 'relayed' || this._sortBy === 'found') void this._loadRoutes();
                 this._loadPage(true);
               }}>
-              <option value="last_heard">Sort: last heard</option>
-              <option value="name">Sort: name</option>
+              <option value="last_heard">Sort: ${this._view === 'map' && this._sortRev ? 'longest since heard' : 'last heard'}</option>
+              <option value="name">Sort: name ${this._view === 'map' && this._sortRev ? 'Z–A' : 'A–Z'}</option>
               <option value="prefix">Sort: key prefix</option>
+              ${this._view === 'map' ? html`
+                <option value="relayed">Sort: ${this._sortRev ? 'least' : 'most'} relayed</option>
+                <option value="found">Sort: ${this._sortRev ? 'oldest' : 'newest'} seen</option>` : nothing}
             </select>
+            ${this._view === 'map' ? html`<button class="sort-select rev-btn" title="Reverse order" aria-label="Reverse order" aria-pressed=${this._sortRev}
+              @click=${() => { this._sortRev = !this._sortRev; }}>${this._sortRev ? '↑' : '↓'}</button>` : nothing}
             ${html`
               <select class="sort-select" aria-label="Heard within" .value=${this._heard}
                 @change=${(e: Event) => setHeardWithin((e.target as HTMLSelectElement).value as HeardWithin)}>
@@ -1021,7 +1113,10 @@ export class NodesPage extends LitElement {
                   @change=${(e: Event) => setMapShows((e.target as HTMLSelectElement).value as MapShows)}>
                   <option value="nodes">Map shows: nodes</option>
                   <option value="hops">Map shows: direct hops</option>
+                  <option value="heat">Map shows: heatmap</option>
                 </select>
+                <button class="sort-select ${this._replayOn ? 'replay-on' : ''}" aria-pressed=${this._replayOn}
+                  title="Play back the routes of your stored messages" @click=${() => this._toggleReplay()}>${this._replayOn ? '⏹ Close replay' : '⏵ Replay'}</button>
                 ${this._mapShows === 'hops' ? html`<label class="sort-select guess-toggle"
                   title="Include hops whose repeater was picked as the nearest of several sharing its short key">
                   <input type="checkbox" .checked=${this._guessed}
@@ -1126,7 +1221,7 @@ export class NodesPage extends LitElement {
         limit: PAGE_SIZE,
         offset,
         entryId: this.config?.entry_id,
-        sortBy: this._sortBy,
+        sortBy: this._serverSort,
       });
 
       if (reset) {
@@ -1307,7 +1402,7 @@ export class NodesPage extends LitElement {
           limit: MAP_PAGE_SIZE,
           offset: all.length,
           entryId: this.config?.entry_id,
-          sortBy: this._sortBy,
+          sortBy: this._serverSort,
         });
         if (seq !== this._mapLoadSeq) return;
         all.push(...result.contacts);
@@ -1322,8 +1417,21 @@ export class NodesPage extends LitElement {
   }
 
   /** Same order as the Sort menu (the server sorts the list view; the map's list is sorted here). */
-  private _compare = (a: Contact, b: Contact): number => {
-    if (this._sortBy === 'name') return (a.adv_name || '').trim().localeCompare((b.adv_name || '').trim(), undefined, { sensitivity: 'base' });
+  private _compare = (a: Contact, b: Contact): number => (this._sortRev && this._view === 'map' ? this._compareBase(b, a) : this._compareBase(a, b));
+
+  private _compareBase = (a: Contact, b: Contact): number => {
+    const id = (c: Contact) => String(c.public_key ?? '').toLowerCase().slice(0, 12);
+    if (this._sortBy === 'relayed') {
+      const n = this._relayStats().counts;
+      return (n.get(id(b)) ?? 0) - (n.get(id(a)) ?? 0);
+    }
+    if (this._sortBy === 'found') {
+      const f = this._relayStats().first;
+      return (f.get(id(b)) ?? 0) - (f.get(id(a)) ?? 0);
+    }
+    // Ignore leading emoji and symbols, so "🍋Chillerton" sorts under C.
+    const nameKey = (c: Contact) => { const n = (c.adv_name || '').trim(); return n.replace(/^[^\p{L}\p{N}]+/u, '') || n; };
+    if (this._sortBy === 'name') return nameKey(a).localeCompare(nameKey(b), undefined, { sensitivity: 'base', numeric: true });
     if (this._sortBy === 'prefix') return (a.pubkey_prefix || '').localeCompare(b.pubkey_prefix || '');
     // As the server: adverts stamped over a day ahead count as unknown and go last.
     const horizon = Date.now() / 1000 + 86400;
@@ -1342,18 +1450,18 @@ export class NodesPage extends LitElement {
     const card = this._mapCard;
     return html`
       <div class="map-split">
-        <div class="map-list" role="list" aria-label="Nodes">
+        ${this._replayOn ? this._renderTrailList() : html`<div class="map-list" role="list" aria-label="Nodes">
           ${list.map((c) => html`
             <button role="listitem" class="map-row ${card?.public_key === c.public_key ? 'on' : ''}"
               @click=${() => this._focusOnMap(c)}>
               <span class="map-dot" style="background:${TYPE_COLORS[c.type] ?? '#9e9e9e'}"></span>
               <span class="map-row-text">
                 <span class="map-row-name">${c.added_to_node ? '★ ' : ''}${c.adv_name || c.pubkey_prefix}${c.added_to_node && unverifiedSince(c.public_key || c.pubkey_prefix) !== null ? html`<span class="unv">Unverified</span>` : nothing}</span>
-                <span class="map-row-meta">${NODE_TYPE_NAMES[c.type] ?? 'Node'}${c.last_advert ? ` · ${agoShort(c.last_advert * 1000)}` : ''}${hasPosition(c) ? '' : ' · no location'}</span>
+                <span class="map-row-meta">${NODE_TYPE_NAMES[c.type] ?? 'Node'}${c.last_advert ? ` · ${agoShort(c.last_advert * 1000)}` : ''}${hasPosition(c) ? '' : ' · no location'}${this._relayLabel(c)}</span>
               </span>
             </button>`)}
           ${list.length === 0 ? html`<div class="map-row-meta" style="padding:12px">No nodes match</div>` : nothing}
-        </div>
+        </div>`}
         <div class="map-wrap">
           <meshcore-nodes-map
             .hass=${this.hass}
@@ -1361,14 +1469,44 @@ export class NodesPage extends LitElement {
             .home=${this._home}
             ?loading=${this._mapLoading}
             .selected=${card}
-            .hops=${this._shownHops()}
+            .hops=${this._replayOn ? null : this._shownHops()}
             .hopStats=${this._hopStats}
+            .heatRoutes=${this._mapShows === 'heat' && !this._replayOn ? this._heardRoutes() : null}
+            .routes=${this._routes}
+            .replay=${this._replayOn ? this._replay : null}
+            ?replayHeat=${this._mapShows === 'heat'}
+            ?replayHops=${this._mapShows === 'hops'}
             @node-selected=${(e: CustomEvent<{ node: Contact }>) => { this._mapCard = e.detail.node; }}>
           </meshcore-nodes-map>
           ${card ? this._renderMapCard(card) : nothing}
         </div>
       </div>
+      ${this._replayOn ? html`<meshcore-replay-bar class="replay" .routes=${this._routes} .chatNames=${this._chatNames()}
+        @replay-settings=${(e: CustomEvent<ReplaySettings>) => { this._replay = { ...e.detail }; }}
+        @replay-time=${(e: CustomEvent<{ t: number }>) => this._onReplayTime(e.detail.t)}></meshcore-replay-bar>` : nothing}
     `;
+  }
+
+  /** " · 42 relayed" when the list is sorted by relays or the heatmap is on. */
+  private _relayLabel(c: Contact) {
+    if (this._sortBy !== 'relayed' && this._mapShows !== 'heat') return '';
+    if (!this._routes.length) return '';
+    const n = this._relayStats().counts.get(String(c.public_key ?? '').toLowerCase().slice(0, 12)) ?? 0;
+    return n ? ` · ${n.toLocaleString()} relayed` : '';
+  }
+
+  private _renderTrailList() {
+    const names = this._chatNames();
+    const when = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return html`<div class="map-list" role="list" aria-label="Messages heard in the trail">
+      <div class="map-row-meta" style="padding:8px 10px">Heard in this trail · ${this._trail.length.toLocaleString()}</div>
+      ${this._trail.map((r) => html`<div role="listitem" class="map-row trail-row">
+        <span class="map-row-text">
+          <span class="map-row-name">${r.sender || 'Unknown'} <span class="map-row-meta" style="display:inline">in ${names.get(r.chat) ?? r.chat}</span></span>
+          <span class="map-row-meta">${when(r.t)} · ${r.hops} hop${r.hops === 1 ? '' : 's'}</span>
+        </span></div>`)}
+      ${this._trail.length ? nothing : html`<div class="map-row-meta" style="padding:12px">Nothing heard in this trail. Press play, or drag the timeline.</div>`}
+    </div>`;
   }
 
   private _focusOnMap(c: Contact) {
