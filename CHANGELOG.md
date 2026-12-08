@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.11
+
+- **Fixed:** turning off *Include guessed hops* had no effect on replay or the heatmap. Guessed hops are now left out of pulses, glow, the heatmap, relay counts and highlighted routes too.
+- **Fixed:** the replay play symbol was missing in the phone app, and pause/stop showed as emoji. They're now drawn icons, the same everywhere.
+- **Fixed:** the Map shows menu could open partly off the left of the screen, and moved depending on which layers were on. It now opens under its button at a fixed width, kept on screen.
+
 ## 0.4.18-beta.10
 
 - **Custom firmware source.** Running a forked build? Under the firmware version (Companion tab, and each repeater's General card) choose **Custom firmware?** and name the GitHub repo it comes from. The panel shows that repo's newest release for that kind of radio next to what the radio reports, marked *installed* or *differs*, and hides the official update badge for it. Admins only; see INSTRUCTIONS.md.

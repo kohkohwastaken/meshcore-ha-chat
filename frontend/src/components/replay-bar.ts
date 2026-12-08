@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Route } from '../utils/replay';
+import { backIcon, forwardIcon, pauseIcon, playIcon } from '../utils/icons';
 import { stopHaKeys } from '../utils/stop-ha-keys';
 
 export const SPEEDS: Array<[number, string]> = [[60, '1 min / sec'], [600, '10 min / sec'], [3600, '1 hour / sec'], [21600, '6 hours / sec']];
@@ -160,7 +161,8 @@ export class ReplayBar extends LitElement {
     .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: var(--card-background-color);
       border: 1px solid var(--divider-color, #333); border-radius: 10px; }
     .round { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--divider-color, #444); background: transparent;
-      color: var(--primary-text-color); cursor: pointer; font-size: 13px; }
+      color: var(--primary-text-color); cursor: pointer; font-size: 13px;
+      display: inline-flex; align-items: center; justify-content: center; padding: 0; }
     .round.pri { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; }
     .tl { position: relative; flex: 1; min-width: 180px; height: 40px; }
     canvas { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 26px; }
@@ -198,10 +200,10 @@ export class ReplayBar extends LitElement {
     const span = Math.max(1, this._t1 - this._t0);
     const when = new Date(this._t * 1000);
     return html`<div class="bar" @keydown=${stopHaKeys}>
-      <button class="round" title="Back 1 hour" aria-label="Back 1 hour" @click=${() => this._seek(this._t - 3600)}>⏮</button>
+      <button class="round" title="Back 1 hour" aria-label="Back 1 hour" @click=${() => this._seek(this._t - 3600)}>${backIcon}</button>
       <button class="round pri" title=${this._playing ? 'Pause' : 'Play'} aria-label=${this._playing ? 'Pause' : 'Play'}
-        @click=${() => (this._playing ? this._stop() : this._play())}>${this._playing ? '⏸' : '⏵'}</button>
-      <button class="round" title="Forward 1 hour" aria-label="Forward 1 hour" @click=${() => this._seek(this._t + 3600)}>⏭</button>
+        @click=${() => (this._playing ? this._stop() : this._play())}>${this._playing ? pauseIcon : playIcon}</button>
+      <button class="round" title="Forward 1 hour" aria-label="Forward 1 hour" @click=${() => this._seek(this._t + 3600)}>${forwardIcon}</button>
       <span class="when">${when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
         ${when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
       <div class="tl"><canvas></canvas>

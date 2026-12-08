@@ -15,6 +15,7 @@ import { toRoutes, routesIn, relayCounts, type Route } from '../utils/replay';
 import '../components/replay-bar';
 import type { ReplaySettings } from '../components/replay-bar';
 import type { ReplayView } from '../components/nodes-map';
+import { playIcon, stopIcon } from '../utils/icons';
 import { HEAT_PALETTES } from '../components/nodes-map';
 import type {
   PrimaryCategory, TypeCounts, NodeCounts, DirectHop, DirectHopStats,
@@ -32,6 +33,7 @@ const VIEW_STORAGE_KEY = 'meshcore-nodes-view';
 
 type NodeType = 'clients' | 'repeaters' | 'room_servers' | 'sensors';
 
+const LAYERS_MENU_W = 280;
 const trailText = (secs: number) => (secs >= 86400 ? `${Math.round(secs / 86400)} day${secs >= 172800 ? 's' : ''}` : secs >= 3600 ? `${Math.round(secs / 3600)} hour${secs >= 7200 ? 's' : ''}` : `${Math.round(secs / 60)} minutes`);
 
 function hasPosition(c: Contact): boolean {
@@ -99,11 +101,22 @@ export class NodesPage extends LitElement {
     this._layers = mapLayers();
     this._palette = heatPalette();
     this._guessed = showGuessedHops();
+    this._refreshTrail();
     this.requestUpdate();
   };
   /** Which layers the map draws, and whether guessed hops count. */
   @state() private _layers: MapLayers = mapLayers();
   @state() private _layersOpen = false;
+  private _layersAt = { left: 8, top: 0 };
+
+  /** Open the Map shows menu under its button, at a fixed width, kept on screen. */
+  private _toggleLayers(btn: HTMLElement) {
+    if (this._layersOpen) { this._layersOpen = false; return; }
+    const r = btn.getBoundingClientRect();
+    const w = Math.min(LAYERS_MENU_W, window.innerWidth - 16);
+    this._layersAt = { left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)), top: r.bottom + 4 };
+    this._layersOpen = true;
+  }
   @state() private _palette = heatPalette();
   @state() private _guessed = showGuessedHops();
   @state() private _hops: DirectHop[] | null = null;
@@ -235,7 +248,7 @@ export class NodesPage extends LitElement {
   private _refreshTrail() {
     if (!this._replay) return;
     const t = this._listLatest && !this._replayLive ? Date.now() / 1000 : this._playT;
-    this._trail = routesIn(this._routes, t - this._replay.trail, t, this._replay.chats).slice(-80).reverse();
+    this._trail = routesIn(this._shownRoutes(), t - this._replay.trail, t, this._replay.chats).slice(-80).reverse();
   }
 
   private async _loadRoutes(force = false) {
@@ -246,13 +259,25 @@ export class NodesPage extends LitElement {
     if (r) this._routes = toRoutes(r.events);
   }
 
+  private _shownMemo: { routes: Route[]; guessed: boolean; out: Route[] } | null = null;
+  /** Routes as drawn: with "Include guessed hops" off, guessed hops become gaps. */
+  private _shownRoutes(): Route[] {
+    const m = this._shownMemo;
+    if (m && m.routes === this._routes && m.guessed === this._guessed) return m.out;
+    const out = this._guessed ? this._routes
+      : this._routes.map((r) => (r.chain.some((h) => h?.guessed) ? { ...r, chain: r.chain.map((h) => (h?.guessed ? null : h)) } : r));
+    this._shownMemo = { routes: this._routes, guessed: this._guessed, out };
+    return out;
+  }
+
   private _routesMemo: { routes: Route[]; heard: HeardWithin; out: Route[] } | null = null;
   /** Routes within the Heard period (the same array until inputs change). */
   private _heardRoutes(): Route[] {
     const m = this._routesMemo;
-    if (m && m.routes === this._routes && m.heard === this._heard) return m.out;
-    const out = routesIn(this._routes, heardFromSecs(this._heard), Infinity);
-    this._routesMemo = { routes: this._routes, heard: this._heard, out };
+    const shown = this._shownRoutes();
+    if (m && m.routes === shown && m.heard === this._heard) return m.out;
+    const out = routesIn(shown, heardFromSecs(this._heard), Infinity);
+    this._routesMemo = { routes: shown, heard: this._heard, out };
     return out;
   }
 
@@ -262,7 +287,7 @@ export class NodesPage extends LitElement {
     if (this._relayMemo?.routes === routes) return this._relayMemo;
     const first = new Map<string, number>();
     const last = new Map<string, number>();
-    for (const r of this._routes) for (const h of r.chain) if (h) { if (!first.has(h.id)) first.set(h.id, r.t); last.set(h.id, r.t); }
+    for (const r of this._shownRoutes()) for (const h of r.chain) if (h) { if (!first.has(h.id)) first.set(h.id, r.t); last.set(h.id, r.t); }
     this._relayMemo = { routes, counts: relayCounts(routes), first, last };
     return this._relayMemo;
   }
@@ -752,6 +777,7 @@ export class NodesPage extends LitElement {
     .palettes button.on { border-color: var(--primary-color, #03a9f4); }
     .palettes button:hover { background: rgba(127, 127, 127, 0.12); }
     .swatch { display: block; width: 100%; height: 8px; border-radius: 4px; }
+    .layers-menu { position: fixed; right: auto; width: 280px; max-width: calc(100vw - 16px); box-sizing: border-box; }
     .types-menu label.sub { padding-left: 32px; font-size: 12px; }
     .guess-toggle {
       display: inline-flex;
@@ -1194,9 +1220,10 @@ export class NodesPage extends LitElement {
               ${this._view === 'map' ? html`
                 <div class="more-wrap layers-wrap">
                   <button class="sort-select types-btn" aria-haspopup="true" aria-expanded=${this._layersOpen}
-                    @click=${() => { this._layersOpen = !this._layersOpen; }}>Map shows: ${this._layersLabel()} ▾</button>
+                    @click=${(e: Event) => this._toggleLayers(e.currentTarget as HTMLElement)}>Map shows: ${this._layersLabel()} ▾</button>
                   ${this._layersOpen ? html`
-                    <div class="more-menu types-menu" role="group" aria-label="Map shows">
+                    <div class="more-menu types-menu layers-menu" role="group" aria-label="Map shows"
+                      style="left:${this._layersAt.left}px;top:${this._layersAt.top}px">
                       ${([['nodes', 'Nodes', ''], ['hops', 'Direct hops', 'Lines between nodes heard passing messages straight to each other'], ['heat', 'Heatmap', 'Where your heard messages were relayed']] as const).map(([k, l, tip]) => html`
                         <label title=${tip}><input type="checkbox" .checked=${this._layers[k]}
                           @change=${(e: Event) => setMapLayers({ ...this._layers, [k]: (e.target as HTMLInputElement).checked })} />${l}</label>
@@ -1213,7 +1240,7 @@ export class NodesPage extends LitElement {
             </div>
             ${this._view === 'map' ? html`
                 <button class="sort-select ${this._replayOn ? 'replay-on' : ''}" aria-pressed=${this._replayOn}
-                  title="Play back the routes of your stored messages" @click=${() => this._toggleReplay()}>${this._replayOn ? '⏹ Close replay' : '⏵ Replay'}</button>` : nothing}
+                  title="Play back the routes of your stored messages" @click=${() => this._toggleReplay()}>${this._replayOn ? html`${stopIcon} Close replay` : html`${playIcon} Replay`}</button>` : nothing}
             <div class="more-wrap">
               <button class="sync-btn" aria-label="More actions" aria-haspopup="menu"
                 @click=${() => { this._moreOpen = !this._moreOpen; }}>⋯</button>
@@ -1568,7 +1595,7 @@ export class NodesPage extends LitElement {
             .hops=${this._replayOn ? null : this._shownHops()}
             .hopStats=${this._hopStats}
             .heatRoutes=${this._layers.heat && !this._replayOn ? this._heardRoutes() : null}
-            .routes=${this._routes}
+            .routes=${this._shownRoutes()}
             .replay=${this._replayOn ? this._replay : null}
             ?replayHeat=${this._layers.heat}
             ?hideNodes=${!this._layers.nodes}
