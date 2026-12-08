@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.2
+
+- **Tapping a dot shows its name first.** A small bubble above the dot shows the node's name, type, key and when it was last heard, with a › button; tap the bubble to open the full details. Tap empty map to close it. (Labelled pins and the list still open details straight away.)
+
 ## 0.4.18-beta.1
 
 - **Nodes as dots on the Nodes map.** Nodes are now small coloured dots drawn as one map layer, instead of a labelled pin per node. On a map of about 600 nodes, panning went from roughly 7 frames a second to over 150 in testing. Hover a dot for its name and key, tap it for its details; the selected node is bigger with a white ring. The new ⁘ / 📍 button on the map switches back to labelled pins (with grouping) if you prefer them; the choice is remembered in this browser.

@@ -25,6 +25,7 @@ interface GlMap {
   getLayer(id: string): unknown;
   isStyleLoaded?(): boolean;
   getCanvas(): HTMLCanvasElement;
+  project?(lnglat: [number, number]): { x: number; y: number };
   on(type: string, layerOrFn: unknown, fn?: unknown): void;
 }
 
@@ -38,6 +39,16 @@ export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean
 
 const GROUPS_STORAGE_KEY = 'meshcore-nodes-map-groups';
 const DOTS_STORAGE_KEY = 'meshcore-nodes-map-dots';
+const TYPE_NAMES: Record<number, string> = { 1: 'Companion', 2: 'Repeater', 3: 'Room server', 4: 'Sensor' };
+
+/** "now", "5m ago", "3h ago", "2d ago" from a Unix time in seconds. */
+export function agoShort(secs: number, now = Date.now()): string {
+  const m = Math.round((now / 1000 - secs) / 60);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 1440)}d ago`;
+}
 const NODE_SOURCE = 'meshcore-chat-nodes';
 const NODE_LAYER = 'meshcore-chat-nodes';
 
@@ -112,6 +123,54 @@ export class NodesMap extends LitElement {
       flex-direction: column;
       flex: 1;
       min-height: 0;
+    }
+    .bubble {
+      position: absolute;
+      z-index: 650;
+      transform: translate(-50%, calc(-100% - 14px));
+      filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45));
+    }
+    .bubble::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -7px;
+      transform: translateX(-50%);
+      border: 7px solid transparent;
+      border-bottom: 0;
+      border-top-color: var(--card-background-color, #1c1c1c);
+    }
+    .bubble-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 260px;
+      padding: 7px 8px 7px 10px;
+      border: none;
+      border-radius: 10px;
+      background: var(--card-background-color, #1c1c1c);
+      color: var(--primary-text-color);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .bubble-main:hover .bubble-open { background: var(--primary-color, #03a9f4); color: #fff; }
+    .bubble-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .bubble-text { display: flex; flex-direction: column; min-width: 0; }
+    .bubble-text b { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bubble-text span { font-size: 11.5px; color: var(--secondary-text-color); white-space: nowrap; }
+    .bubble-open {
+      flex: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      line-height: 1;
+      background: rgba(127, 127, 127, 0.2);
+      color: var(--primary-color, #03a9f4);
+      transition: background 0.15s;
     }
     .hop-tip {
       position: absolute;
@@ -211,6 +270,8 @@ export class NodesMap extends LitElement {
     if (first || changed.has('_groups')) map.clusterMarkers = this._groups;
     if (first || changed.has('nodes') || changed.has('_dots')) this._drawNodes(map);
     if (changed.has('selected')) {
+      // Opening a node (from the bubble or the list) replaces its bubble.
+      if (this.selected) this._bubble = null;
       this._markSelected();
       if (this._dotsDrawn) this._drawDots(map);
     }
@@ -439,7 +500,7 @@ export class NodesMap extends LitElement {
   private _drawDots(map: HaMapElement) {
     const gl = this._gl(map);
     if (!gl) return;
-    const sel = String(this.selected?.public_key ?? '').toLowerCase();
+    const sel = String((this._bubble ?? this.selected)?.public_key ?? '').toLowerCase();
     this._dotByKey = new Map();
     const features = this._placed().map((p) => {
       const key = String(p.node.public_key ?? '').toLowerCase();
@@ -463,8 +524,18 @@ export class NodesMap extends LitElement {
       gl.on('click', NODE_LAYER, (e: GlEvent) => {
         const k = String(e.features?.[0]?.properties?.k ?? '');
         const node = this._dotByKey.get(k);
-        if (node) this.dispatchEvent(new CustomEvent('node-selected', { detail: { node }, bubbles: true, composed: true }));
+        if (!node) return;
+        this._bubbleDotClick = true;
+        this._bubble = node;
+        this._placeBubble(gl);
+        this._drawDots(map);
       });
+      // A tap on empty map closes the bubble.
+      gl.on('click', () => {
+        if (this._bubbleDotClick) { this._bubbleDotClick = false; return; }
+        if (this._bubble) { this._bubble = null; this._drawDots(map); }
+      });
+      gl.on('move', () => this._placeBubble(gl));
       gl.on('mousemove', NODE_LAYER, (e: GlEvent) => {
         const f = e.features?.[0];
         this._tip = f ? { x: e.point.x, y: e.point.y, text: String(f.properties?.tip ?? '') } : null;
@@ -473,6 +544,41 @@ export class NodesMap extends LitElement {
       gl.on('mouseleave', NODE_LAYER, () => { this._tip = null; gl.getCanvas().style.cursor = ''; });
     }
   }
+  /** The node whose name bubble is showing over the map (dots mode). */
+  @state() private _bubble: Contact | null = null;
+  @state() private _bubbleAt: { x: number; y: number } | null = null;
+  private _bubbleDotClick = false;
+
+  private _placeBubble(gl: GlMap) {
+    const p = this._bubble && position(this._bubble);
+    if (!p || !gl.project) { this._bubbleAt = null; return; }
+    const pt = gl.project([p.lon, p.lat]);
+    this._bubbleAt = { x: pt.x, y: pt.y };
+  }
+
+  private _openBubble() {
+    const node = this._bubble;
+    if (!node) return;
+    this._bubble = null;
+    this.dispatchEvent(new CustomEvent('node-selected', { detail: { node }, bubbles: true, composed: true }));
+  }
+
+  private _renderBubble() {
+    const n = this._bubble;
+    const at = this._bubbleAt;
+    if (!n || !at) return nothing;
+    const key = String(n.public_key ?? '').toLowerCase();
+    const heard = n.last_advert ? agoShort(n.last_advert) : '';
+    return html`<div class="bubble" style="left:${at.x}px;top:${at.y}px" @click=${(e: Event) => e.stopPropagation()}>
+      <button class="bubble-main" @click=${() => this._openBubble()} title="Open details" aria-label="Open details for ${n.adv_name || key.slice(0, 12)}">
+        <span class="bubble-dot" style="background:${TYPE_COLORS[n.type] ?? '#9e9e9e'}"></span>
+        <span class="bubble-text"><b>${n.adv_name || key.slice(0, 12)}</b>
+          <span>${TYPE_NAMES[n.type] ?? 'Node'} · ${key.slice(0, 2)}${heard ? ` · ${heard}` : ''}</span></span>
+        <span class="bubble-open" aria-hidden="true">›</span>
+      </button>
+    </div>`;
+  }
+
   /** Maps the dot handlers are attached to (a new map gets them again). */
   private _dotHooked = new WeakSet<object>();
   private _dotWait = 0;
@@ -579,6 +685,7 @@ export class NodesMap extends LitElement {
       <div class="wrap" @hass-more-info=${this._onMoreInfo}
         @pointerup=${this._onMapMoved} @wheel=${this._onMapMoved} @touchend=${this._onMapMoved}>
         <ha-map></ha-map>
+        ${this._renderBubble()}
         ${this._tip ? html`<div class="hop-tip" style="left:${this._tip.x + 12}px;top:${this._tip.y + 12}px">${this._tip.text}</div>` : nothing}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${() => this._fit()}>⤢</button>
