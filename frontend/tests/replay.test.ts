@@ -8,6 +8,8 @@ const ev: RouteEvent[] = [
   [300, 'a', 'Cat', null, [['r2', false]]],
 ];
 const R = toRoutes(ev);
+// Alice's route has 3 placed points (s, r1, r2), so at 35 s/hop it sets off 70 s before it was heard.
+const S = 100 - 70;
 const placed = (id: string) => ['s', 'r1', 'r2'].includes(id);
 const pos = (id: string): [number, number] | null => ({ s: [0, 0], r1: [0, 1], r2: [0, 2] } as Record<string, [number, number]>)[id] ?? null;
 
@@ -21,19 +23,26 @@ describe('replay helpers', () => {
   });
   it('a relay only glows once the pulse reaches it, then fades', () => {
     const speed = 100; // 35 s per hop
-    const before = glowAt([R[0]], 100 + 20, 3600, speed, placed); // pulse between s and r1
+    const before = glowAt([R[0]], S + 20, 3600, speed, placed); // pulse between s and r1
     expect(before.has('r1')).toBe(false);
-    const reached = glowAt([R[0]], 100 + 35 + 20, 3600, speed, placed);
+    const reached = glowAt([R[0]], S + 35 + 20, 3600, speed, placed);
     expect(reached.get('r1')).toBeGreaterThan(0.3);
     expect(reached.has('r2')).toBe(false); // r2 is the next placed hop, reached at 70 s
-    expect(glowAt([R[0]], 100 + 35 + 60, 3600, speed, placed).get('r1')).toBeGreaterThan(0.9);
-    const faded = glowAt([R[0]], 100 + 35 + 3500, 3600, speed, placed);
+    expect(glowAt([R[0]], S + 35 + 60, 3600, speed, placed).get('r1')).toBeGreaterThan(0.9);
+    const faded = glowAt([R[0]], S + 35 + 3500, 3600, speed, placed);
     expect(faded.get('r1')!).toBeLessThan(0.01);
   });
   it('pulse moves hop by hop and then fades out', () => {
     const speed = 100;
-    const mid = pulsesAt([R[0]], 100 + 17.5, speed, pos)[0];
+    const mid = pulsesAt([R[0]], S + 17.5, speed, pos)[0];
     expect(mid.at[1]).toBeCloseTo(0.5);
-    expect(pulsesAt([R[0]], 100 + 35 * 3, speed, pos)).toEqual([]);
+    expect(pulsesAt([R[0]], S + 35 * 3, speed, pos)).toEqual([]);
+  });
+  it('a journey has arrived by the time it was heard, so Live shows nothing still travelling', () => {
+    const speed = 3600;
+    const at = pulsesAt([R[0]], 100, speed, pos)[0];
+    expect(at.at).toEqual([0, 2]); // at the last hop, only fading out
+    expect(pulsesAt([R[0]], 100 + 0.6 * 0.35 * speed + 1, speed, pos)).toEqual([]);
+    expect(glowAt([R[0]], 100 + 0.4 * speed, 3600 * 24, speed, placed).get('r2')).toBeGreaterThan(0.95);
   });
 });

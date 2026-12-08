@@ -56,10 +56,12 @@ export function glowAt(routes: Route[], t: number, trail: number, speed: number,
   const rise = 0.4 * speed;
   const out = new Map<string, number>();
   for (const r of routes) {
+    const n = r.chain.filter((h) => h && placed(h.id)).length;
+    const start = r.t - Math.max(0, n - 1) * d;
     let i = 0;
     for (const h of r.chain) {
       if (!h || !placed(h.id)) continue;
-      const ti = r.t + i * d;
+      const ti = start + i * d;
       i++;
       if (!h.relay || ti > t) continue;
       const age = Math.min(1, Math.max(0, (t - ti) / trail));
@@ -71,14 +73,15 @@ export function glowAt(routes: Route[], t: number, trail: number, speed: number,
   return out;
 }
 
-/** Pulse positions at time `t`: for each route still travelling, where its pulse is and a short tail. */
+/** Pulse positions at time `t` (each journey arrives at us at its heard time): for each route still travelling, where its pulse is and a short tail. */
 export function pulsesAt(routes: Route[], t: number, speed: number, pos: (id: string) => [number, number] | null) {
   const d = hopTime(speed);
   const out: Array<{ at: [number, number]; tail: Array<[number, number]>; fade: number }> = [];
   for (const r of routes) {
     const pts = r.chain.map((h) => (h ? pos(h.id) : null)).filter((p): p is [number, number] => !!p);
     if (!pts.length) continue;
-    const p = (t - r.t) / d;
+    // The journey ends when we heard it, so it starts (hops × d) earlier.
+    const p = (t - (r.t - (pts.length - 1) * d)) / d;
     if (p < 0 || p > pts.length - 1 + 0.6) continue;
     const i = Math.min(pts.length - 1, Math.floor(p));
     const f = Math.min(1, p - i);

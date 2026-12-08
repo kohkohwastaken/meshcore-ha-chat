@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.4
+
+- **Replay: a message's journey now ends when you heard it.** Pulses used to set off at the time a message was heard, so after pressing **Live** (or pausing) recent messages were left frozen part-way along their route. Each journey is now played so it reaches your radio at its heard time, which is when it actually arrived. At Live, nothing is still travelling.
+
 ## 0.4.18-beta.3
 
 - **Heatmap on the Nodes map** (Map shows: heatmap): where your heard messages were relayed, in the classic five colours (blue → cyan → green → yellow → red). Every relaying repeater counts, busier ones more. Follows the Heard period. Drawn by the map itself, so it stays smooth.

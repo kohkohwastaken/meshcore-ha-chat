@@ -475,14 +475,14 @@ export class NodesMap extends LitElement {
     const gl = map && this._gl(map);
     if (!r || !gl) return;
     const placed = (id: string) => this._posById.has(id);
-    const travelling = routesIn(this.routes, t - (40 * 0.35 * r.speed) - r.trail, t, r.chats);
+    const travelling = routesIn(this.routes, t - r.trail, t + 40 * 0.35 * r.speed, r.chats);
     if (this.replayHeat) {
       const glow = glowAt(travelling, t, r.trail, r.speed, placed);
       const peak = this._replayPeak();
       // Same floor as the still heatmap, but faded in and out with the glow so nothing pops.
       this._setHeat(gl, [...glow].map(([id, g]) => [id, Math.min(1, g) * Math.max(0.3, Math.min(1, g / peak))]));
     } else this._setHeat(gl, null);
-    this._setPulses(pulsesAt(routesIn(this.routes, t - 41 * 0.35 * r.speed, t, r.chats), t, r.speed, (id) => this._posById.get(id) ?? null));
+    this._setPulses(pulsesAt(routesIn(this.routes, t - 0.35 * r.speed, t + 41 * 0.35 * r.speed, r.chats), t, r.speed, (id) => this._posById.get(id) ?? null));
     const now = performance.now();
     if (force || now - this._lastHopsAt > 250) {
       this._lastHopsAt = now;
