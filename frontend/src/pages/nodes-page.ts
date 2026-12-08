@@ -91,6 +91,8 @@ export class NodesPage extends LitElement {
     return this._types.length ? this._types.map((t) => NODE_TYPE_MAP[t]) : undefined;
   }
   @state() private _moreOpen = false;
+  /** Phones: the filter controls are folded behind a Filters button. */
+  @state() private _filtersOpen = false;
   @state() private _heard: HeardWithin = heardWithin();
   private _onPrefs = () => {
     this._heard = heardWithin();
@@ -505,6 +507,18 @@ export class NodesPage extends LitElement {
 
     .header-actions .search-bar {
       min-width: 180px;
+    }
+
+    /* Wide screens: the filters sit inline. Phones: folded behind the Filters button. */
+    .filters { display: contents; }
+    .filters-btn { display: none; }
+    @media (max-width: 600px) {
+      .nodes-header { padding: 8px; }
+      .header-actions .search-bar { min-width: 0; flex: 1 0 calc(100% - 110px) !important; }
+      .filters-btn { display: inline-flex; align-items: center; }
+      .filters { display: none; order: 1; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
+      .filters.open { display: flex; }
+      .filters + * , .filters ~ * { order: 2; }
     }
 
     .more-wrap {
@@ -1126,6 +1140,9 @@ export class NodesPage extends LitElement {
                 ? html`<button class="clear-search" @click=${() => { this._searchQuery = ''; this._loadPage(true); }}>✕</button>`
                 : nothing}
             </div>
+            <button class="sort-select filters-btn ${this._activeFilters() ? 'replay-on' : ''}" aria-expanded=${this._filtersOpen}
+              @click=${() => { this._filtersOpen = !this._filtersOpen; }}>Filters${this._activeFilters() ? ` (${this._activeFilters()})` : ''} ${this._filtersOpen ? '▴' : '▾'}</button>
+            <div class="filters ${this._filtersOpen ? 'open' : ''}">
             <select class="sort-select" aria-label="Which nodes"
               .value=${this._primaryFilter}
               @change=${(e: Event) => this._setPrimaryFilter((e.target as HTMLSelectElement).value as PrimaryCategory)}>
@@ -1188,10 +1205,11 @@ export class NodesPage extends LitElement {
                             <span class="swatch" style="background:linear-gradient(90deg, ${p.colours.join(', ')})"></span>${p.name}</button>`)}
                         </div>` : nothing}`)}
                     </div>` : nothing}
-                </div>
+                </div>` : nothing}`}
+            </div>
+            ${this._view === 'map' ? html`
                 <button class="sort-select ${this._replayOn ? 'replay-on' : ''}" aria-pressed=${this._replayOn}
-                  title="Play back the routes of your stored messages" @click=${() => this._toggleReplay()}>${this._replayOn ? '⏹ Close replay' : '⏵ Replay'}</button>
-` : nothing}`}
+                  title="Play back the routes of your stored messages" @click=${() => this._toggleReplay()}>${this._replayOn ? '⏹ Close replay' : '⏵ Replay'}</button>` : nothing}
             <div class="more-wrap">
               <button class="sync-btn" aria-label="More actions" aria-haspopup="menu"
                 @click=${() => { this._moreOpen = !this._moreOpen; }}>⋯</button>
@@ -1559,6 +1577,11 @@ export class NodesPage extends LitElement {
         @replay-time=${(e: CustomEvent<{ t: number }>) => this._onReplayTime(e.detail.t)}
         @replay-live=${(e: CustomEvent<{ live: boolean }>) => { this._replayLive = e.detail.live; this._refreshTrail(); }}></meshcore-replay-bar>` : nothing}
     `;
+  }
+
+  /** How many filters differ from the defaults, shown on the phone Filters button. */
+  private _activeFilters(): number {
+    return (this._primaryFilter !== 'all' ? 1 : 0) + (this._types.length ? 1 : 0) + (this._heard !== '0' ? 1 : 0);
   }
 
   private _layersLabel() {
