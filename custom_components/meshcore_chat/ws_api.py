@@ -5089,4 +5089,10 @@ async def ws_route_events(hass: HomeAssistant, connection: websocket_api.ActiveC
         connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
         return
     by_chat = {eid: await store.load_all(eid) for eid in list(store.get_message_index().keys())}
-    connection.send_result(msg["id"], route_events(by_chat, contacts, since=msg["since"]))
+    self_pos = None
+    coordinator = _get_coordinator(hass, msg.get("entry_id"))
+    info = (getattr(getattr(coordinator, "api", None), "self_info", None) or {}) if coordinator else {}
+    lat, lon = info.get("adv_lat"), info.get("adv_lon")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and (lat or lon):
+        self_pos = (float(lat), float(lon))
+    connection.send_result(msg["id"], route_events(by_chat, contacts, since=msg["since"], self_pos=self_pos))

@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.7
+
+- **Your own messages in replay and the heatmap.** Messages you send now show in the replay list and on the map, travelling out from your radio along the repeaters you heard echo them. They also count towards the heatmap and relay counts.
+- **Fixed:** the dots (and sometimes the heatmap) didn't appear when the map first opened, until Nodes was turned off and on. If the map wasn't quite ready, they were never added; they now retry until it is.
+
 ## 0.4.18-beta.6
 
 - **Heatmap colours:** with Heatmap ticked in Map shows, pick a scheme: Classic, Thermal, Sunset, Aurora, Neon or Ocean. Applies to the still heatmap and replay, and is remembered.

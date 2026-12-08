@@ -70,14 +70,27 @@ def test_route_events_in_time_order_with_unplaced_hops():
 
     near2 = c("bb98", "B twin", 51.36, 0.46)
     chats = {
-        "binary_sensor.x_ch_0_messages": [msg(["aa", "bb"], t="2027-01-15T09:00:00+00:00"), msg(["aa"], outgoing=True)],
+        "binary_sensor.x_ch_0_messages": [msg(["aa", "bb"], t="2027-01-15T09:00:00+00:00"),
+                                          msg(["aa"], sender="wiki", t="2027-01-15T10:00:00+00:00", outgoing=True)],
         "binary_sensor.x_ch_1_messages": [msg(["aa"], sender="Nobody", t="2027-01-15T08:00:00+00:00")],
     }
     r = route_events(chats, [A, B, near2, ALICE], now=NOW)
-    first, second = r["events"]
+    first, second, mine = r["events"]
+    # Our own message: the echo we heard back starts from our radio.
+    assert mine[2] == "wiki" and mine[3] == "self" and mine[4] == [["aa1100000000", False]]
     assert first[1] == "binary_sensor.x_ch_1_messages" and first[3] is None
     assert first[4] == [["aa1100000000", False]]
     assert second[2] == "Alice" and second[3] == "cc3300000000"
     assert second[4][0] == ["aa1100000000", False] and second[4][1] is None  # bb is ambiguous here
     assert r["truncated"] is False
     assert route_events(chats, [A], since=4_000_000_000, now=NOW)["events"] == []
+
+
+def test_route_events_own_message_first_hop_guessed_from_our_position():
+    from custom_components.meshcore_chat.mesh_hops import route_events
+
+    far = c("aa99", "Rep A far", 55.0, -3.0)
+    chats = {"binary_sensor.x_ch_0_messages": [msg(["aa"], sender="wiki", outgoing=True)]}
+    # Two repeaters share "aa": without our position it can't be placed; with it, the near one is picked.
+    assert route_events(chats, [A, far], now=NOW)["events"][0][4] == [None]
+    assert route_events(chats, [A, far], now=NOW, self_pos=(51.31, 0.41))["events"][0][4] == [["aa1100000000", True]]

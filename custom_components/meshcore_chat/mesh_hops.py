@@ -157,7 +157,8 @@ def direct_hops(messages: Iterable[dict], contacts: Iterable[dict], *, since: fl
 
 
 def route_events(messages_by_chat: dict[str, Iterable[dict]], contacts: Iterable[dict], *, since: float = 0,
-                 now: float | None = None, limit: int = 20000) -> dict:
+                 now: float | None = None, limit: int = 20000,
+                 self_pos: tuple[float, float] | None = None) -> dict:
     """Every heard route with its time, chat and sender, hops resolved to nodes.
 
     For replaying traffic. Each event: ``[t, chat, sender, sender_id, hops]``
@@ -166,16 +167,18 @@ def route_events(messages_by_chat: dict[str, Iterable[dict]], contacts: Iterable
     """
     now = now if now is not None else datetime.now().timestamp()
     nodes = _Nodes(contacts, now)
+    if self_pos:
+        nodes.pos[SELF] = self_pos  # helps place the first hop of our own messages
     events: list[list] = []
     for chat, messages in messages_by_chat.items():
         for m in messages:
-            if m.get("outgoing"):
-                continue
             t = _ts(m.get("timestamp"))
             if t is None or t < since:
                 continue
-            sender_name = m.get("sender") or ""
-            sender = nodes.by_name.get(sender_name)
+            # Our own messages: the echoes we heard back trace their way out from our radio.
+            mine = bool(m.get("outgoing"))
+            sender_name = (m.get("sender") or "You") if mine else (m.get("sender") or "")
+            sender = SELF if mine else nodes.by_name.get(sender_name)
             seen: set[tuple[str, ...]] = set()
             for e in (m.get("rx_log_data") or [])[:MAX_PATHS_PER_MESSAGE]:
                 if not isinstance(e, dict) or e.get("synthesized"):

@@ -301,7 +301,7 @@ export class NodesMap extends LitElement {
       this._ready = true;
     }
     if (first || changed.has('_groups')) map.clusterMarkers = this._groups;
-    if (first || changed.has('nodes') || changed.has('hideNodes')) this._drawNodes(map);
+    if (first || changed.has('nodes') || changed.has('hideNodes') || changed.has('home')) this._drawNodes(map);
     if (changed.has('heatPalette')) {
       const gl = this._gl(map);
       try { if (gl?.getLayer(HEAT_LAYER)) (gl as unknown as { setPaintProperty: (l: string, k: string, v: unknown) => void }).setPaintProperty(HEAT_LAYER, 'heatmap-color', heatColour(this.heatPalette)); } catch { /* redrawn next time */ }
@@ -440,11 +440,16 @@ export class NodesMap extends LitElement {
       return p ? [{ type: 'Feature', properties: { w: Math.min(1, w) }, geometry: { type: 'Point', coordinates: p } }] : [];
     });
     this._heatData = { type: 'FeatureCollection', features };
+    clearTimeout(this._heatRetry);
     try {
       const src = gl.getSource(HEAT_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) src.setData(this._heatData);
       else if (gl.isStyleLoaded?.()) gl.addSource(HEAT_SOURCE, { type: 'geojson', data: this._heatData });
-      else return;
+      else {
+        // Map not ready yet: try again shortly (a newer call cancels this).
+        this._heatRetry = window.setTimeout(() => this._setHeat(gl, weights), 200);
+        return;
+      }
       if (!gl.getLayer(HEAT_LAYER)) {
         const below = [HOP_LAYER, HOP_GUESS_LAYER, NODE_LAYER].find((id) => gl.getLayer(id));
         gl.addLayer({
@@ -649,6 +654,8 @@ export class NodesMap extends LitElement {
 
   private _drawNodes(map: HaMapElement) {
     this._posById = new Map(this._placed().map((p) => [String(p.node.public_key ?? '').toLowerCase().slice(0, 12), [p.lon, p.lat] as [number, number]]));
+    // Our own messages start at our radio.
+    if (this.home) this._posById.set('self', [this.home.lon, this.home.lat]);
     if (this.hideNodes) {
       map.entities = [];
       this._entityNodes = new Map();
@@ -703,6 +710,8 @@ export class NodesMap extends LitElement {
 
   private _dotTimer?: number;
   private _dotData: GeoJSON | null = null;
+  private _dotRetry = 0;
+  private _heatRetry = 0;
   private _dotByKey = new Map<string, Contact>();
 
   /** Every placed node as a coloured dot; the selected one bigger with a white ring. */
@@ -798,7 +807,12 @@ export class NodesMap extends LitElement {
       const src = gl.getSource(NODE_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) src.setData(data);
       else {
-        if (!gl.isStyleLoaded?.()) return;
+        if (!gl.isStyleLoaded?.()) {
+          // Not ready yet, and its ready event may already have passed: try again shortly.
+          clearTimeout(this._dotRetry);
+          this._dotRetry = window.setTimeout(() => { if (this._dotsDrawn) this._applyDots(gl); }, 200);
+          return;
+        }
         gl.addSource(NODE_SOURCE, { type: 'geojson', data });
       }
       if (!gl.getLayer(NODE_LAYER)) {
