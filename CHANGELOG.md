@@ -2,6 +2,14 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.23
+
+- **Repeater command log: only flags what needs you.** The header used to count every request that ever went unanswered as a "problem", even ones a retry had fixed. Requests go over the mesh, so the odd lost reply is normal. Now:
+  - **Unanswered reads** (region, radio settings, version…) aren't counted: they leave nothing half done. They show in grey with "only a read".
+  - **Anything a later attempt managed** is dimmed with "worked on retry" (or, for a change, "applied after all").
+  - **A change that may not have applied** (set…, password, region edits, reboot, clear stats, clock sync) is the only thing counted, worded for what it means: *1 change not confirmed*, *not applied* or *rejected*. It clears itself once that setting is changed successfully or read back as applied.
+  - *Only problems* is now **Needs attention**.
+
 ## 0.4.18-beta.22
 
 - **Fixed: repeaters wrongly shown as "fault".** The value Home Assistant calls *Full Events* isn't a count: since firmware 1.6.1 it's three flags a radio sets the first time something happens, kept until a restart or Clear stats. The Repeaters table showed any of them as "fault". Now:

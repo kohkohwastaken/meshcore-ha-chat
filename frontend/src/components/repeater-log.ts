@@ -1,4 +1,5 @@
 import { LitElement, html, css, nothing } from 'lit';
+import { assessLog, openSummary } from '../utils/repeater-log';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from '../types';
 import { getRepeaterLog, type RepeaterLogLine } from '../api';
@@ -42,8 +43,14 @@ export class RepeaterLog extends LitElement {
     .ln .s { font-family: var(--paper-font-body1_-_font-family, system-ui); font-size: 11.5px; color: var(--secondary-text-color); text-align: right; white-space: nowrap; }
     .ln.warn .r { color: var(--warning-color, #ff9800); }
     .ln.err .r { color: var(--error-color, #f44336); }
-    .ln.drop { opacity: .6; }
-    .ln.drop .c { color: var(--secondary-text-color); font-style: italic; }
+    /* Unanswered reads and late replies: expected now and then, nothing to do. */
+    .ln.quiet .r, .ln.quiet .c { color: var(--secondary-text-color); }
+    /* Failed, but a later attempt worked. */
+    .ln.fixed { opacity: .6; }
+    .ln.fixed .r { color: var(--secondary-text-color); text-decoration: line-through; text-decoration-color: rgba(127,127,127,.6); }
+    .ln.fixed .why { text-decoration: none; display: inline-block; }
+    .why { color: var(--secondary-text-color); font-style: italic; }
+    .ln.warn .why, .ln.err .why { color: inherit; font-style: normal; }
     .ln.day { grid-template-columns: 1fr; color: var(--secondary-text-color); font-family: system-ui; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; background: rgba(127,127,127,.06); }
     .x { color: var(--secondary-text-color); }
     @media (max-width: 760px) { .ln { grid-template-columns: 64px 1fr; } .ln .r, .ln .s { grid-column: 2; text-align: left; } }
@@ -88,35 +95,38 @@ export class RepeaterLog extends LitElement {
 
   render() {
     const all = this._lines ?? [];
-    const problems = all.filter((l) => l.k !== 'ok').length;
-    const shown = this._problems ? all.filter((l) => l.k !== 'ok') : all;
+    const { status, open } = assessLog(all);
+    const summary = openSummary(status);
+    const rows = all.map((l, i) => ({ l, s: status[i] }));
+    const shown = this._problems ? rows.filter((r) => r.s.kind === 'open') : rows;
     const last = all[all.length - 1];
     let day = '';
     return html`<div class="card ${this._open ? 'open' : ''}">
       <button class="head" aria-expanded=${this._open ? 'true' : 'false'} @click=${() => { this._open = !this._open; void this._load(); }}>
         <span class="caret">▸</span><h3>Command log</h3>
         <span class="tag">${all.length ? `last ${all.length} of ${this._max}` : 'empty'}</span>
-        ${problems ? html`<span class="tag warn">${problems} problem${problems === 1 ? '' : 's'}</span>` : nothing}
+        ${open ? html`<span class="tag warn" title="Changes that got no reply or were refused, and haven't been confirmed since. Unanswered reads don't count: they leave nothing half done.">${summary}</span>` : nothing}
         <span class="sp"></span>
         ${!this._open && last ? html`<span class="latest">${this._time(last.t)} · ${last.cmd} → ${last.res}</span>` : nothing}
       </button>
       ${this._open ? html`
         <div class="tools">
           <button class="b ${this._problems ? '' : 'on'}" @click=${() => { this._problems = false; }}>Everything</button>
-          <button class="b ${this._problems ? 'on' : ''}" @click=${() => { this._problems = true; }}>Only problems</button>
+          <button class="b ${this._problems ? 'on' : ''}" @click=${() => { this._problems = true; }}>Needs attention${open ? ` (${open})` : ''}</button>
           <span class="sp"></span>
           <span class="note">Commands from everyone using this Home Assistant. Passwords and keys show as "…".</span>
           <button class="b" ?disabled=${!all.length} @click=${() => this._copy()}>${this._copied ? 'Copied ✓' : 'Copy log'}</button>
         </div>
-        ${!shown.length ? html`<p class="note">${this._lines === null ? 'Loading…' : this._problems ? 'No problems logged.' : 'Nothing sent yet. Reads, edits, actions and the Command… box all show up here.'}</p>` : html`
-        <div class="log">${shown.map((l) => {
+        ${!shown.length ? html`<p class="note">${this._lines === null ? 'Loading…' : this._problems ? 'Nothing needs attention. Unanswered reads and anything a retry fixed aren\'t counted.' : 'Nothing sent yet. Reads, edits, actions and the Command… box all show up here.'}</p>` : html`
+        <div class="log">${shown.map(({ l, s: st }) => {
           const d = new Date(l.t * 1000).toLocaleDateString();
           const sep = d !== day ? html`<div class="ln day">${d}</div>` : nothing;
           day = d;
-          return html`${sep}<div class="ln ${l.k}">
+          const cls = st.kind === 'open' ? (st.why === 'not confirmed' ? 'warn' : 'err') : st.kind === 'ok' ? '' : st.kind;
+          return html`${sep}<div class="ln ${cls}">
             <span class="t">${this._time(l.t)}</span>
             <span class="c">${l.cmd}</span>
-            <span class="r">${l.k === 'ok' ? '→ ' : ''}${l.res.replace(/^>\s*/, '')}${l.x ? html` <span class="x">· ${l.x}</span>` : nothing}</span>
+            <span class="r">${l.k === 'ok' ? '→ ' : ''}${l.res.replace(/^>\s*/, '')}${l.x ? html` <span class="x">· ${l.x}</span>` : nothing}${'note' in st && st.note ? html` <span class="why">· ${st.note}</span>` : nothing}</span>
             <span class="s">${[l.src, l.who].filter(Boolean).join(' · ')}</span></div>`;
         })}</div>
         <div class="note" style="margin-top:6px">Newest at the bottom. Keeps the last ${this._max} per repeater.</div>`}` : nothing}
