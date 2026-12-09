@@ -24,7 +24,6 @@ The panel has five tabs. On a phone they move to a bar along the bottom.
 - **Rooms** (room servers): opening one logs you in and catches you up on posts you missed, showing who wrote each post. Nothing is sent in the background: use ⟳ Check for new posts when you want an update. The panel warns you if you're read-only or if the room has stopped sending to you.
 - **Search** within a conversation, unread counts, and delivery status (Sent, Repeated, Waiting) with Resend.
 - **Favourites**: star channels, rooms or DMs (the ☆ on hover, or ⋯ → Add to favourites) to pin them in a ★ Favourites section at the top of the chat list. Saved per Home Assistant user, so they follow you between devices.
-- **Nodes map heatmap and replay**: see where your messages were relayed as a heatmap, or replay them over time, with pulses travelling hop by hop and repeaters glowing as they're reached.
 - **Spam filter** (Settings → Spam filter, ⋯ → Spam filter in a chat, or tap a message → Mark as spam): rules built from words or phrases (contains or whole word), regex, sender name or sender key, in nested And/Or groups, each applying to the chats you pick. A preview shows what a rule would hide before you save it. Blocked messages fold into a "3 blocked messages · Show" line or are hidden completely; they're only deleted if Message storage is set to delete spam, and **Not spam** undoes it. Share rules with other people by exporting and importing them as JSON. One shared rule set for everyone using this Home Assistant. Off by default.
 
 ### 👥 Contacts
@@ -37,14 +36,20 @@ Opened from the **Contacts** button next to Direct messages.
 
 ### 🗺️ Nodes
 
-- **Map or list** of every node your radio knows, on Home Assistant's own map. Tap a pin to see its details beside the map. The selected pin is highlighted.
+- **Map or list** of every node your radio knows, as coloured dots on Home Assistant's own map. Tap a dot for its name, then › for its details beside the map. Hovering a node in the list rings it on the map. **Your companion** is pinned at the top of the list, marked **You**, whatever the filters.
+- **Search** at the top of the list (in the toolbar on a phone), and **sort** by last heard, name, key, or (with hops or the heatmap on) how much each node relayed, either way round.
 - **Filter** by Added/Discovered, by any mix of types, and by when they were last heard (24 hours, 7 days, 30 days, 1 year, or since a date you pick).
+- **Map buttons**: ⤢ shows every node, **home** zooms to your companion, and the **layers** button chooses what's drawn: nodes; **hops** between nodes heard passing messages (with or without guessed ones, where a short repeater ID matched several and the nearest was assumed); and a **heatmap** of where your messages were relayed, in six colour schemes.
+- **Replay**: play back your stored messages' routes over the last day, week, month, year, everything, or dates you choose, at a speed you pick. Hops show as lines or as **travelling messages** moving hop by hop and leaving fading trails, repeaters glow on the heatmap as they're reached, and the messages in the trail are listed beside the map (hover one to see its route). **Live** follows new messages as they're heard, playing each one's journey as it arrives.
 - **Clear stale nodes**: remove nodes not heard for as many days as you choose, picking the types and whether to include discovered nodes, unverified manual contacts, or both. It tells you how many will go before you confirm.
 - **Trace** a path through chosen repeaters, or discover one, and see it on the map.
 
 ### 📻 Companion
 
 Your companion radio's profile, battery and signal, firmware (with a note when an official update is out), location and radio settings (TX power, frequency, bandwidth, spreading factor, coding rate, path hash mode).
+
+- **Custom firmware**: running a forked build? Name the GitHub repo it comes from, and its newest release is shown beside your version instead of the official one.
+- **Flags since restart**: the radio's own notes on dropped packets, busy channels or a stuck receiver, in plain words.
 
 - **Edit → Review → Confirm** for radio and location changes: you see what changes before anything is sent, with a warning if it would cut you off from other radios.
 - **⚙ menu**: Rename, Key Management (import, or **export** your private key, admin only), Reboot, Command and hidden sensors.
@@ -53,17 +58,21 @@ Your companion radio's profile, battery and signal, firmware (with a note when a
 
 The repeaters you manage, with a summary bar ("3 repeaters · all OK" or what needs attention) and a sortable list to switch between them. For the selected repeater:
 
-- **Status and graphs**: battery, noise and signal, radio activity, messages sent and received, faults decoded into plain words, uptime, clock drift and firmware.
+- **Status and graphs**: battery, noise and signal, radio activity, messages sent and received, uptime, clock drift and firmware (with a **custom firmware** source if it runs a forked build).
+- **Flags since restart**: what the repeater noted since it last restarted (a dropped packet, a busy channel, a stuck receiver), in plain words. Only dropped packets and a stuck receiver count as a problem; a busy channel is information.
 - **General, Location and Radio transmission settings** cards, read from the repeater on request (each read says how many messages it uses). **Edit** reads the current values fresh, then shows **Now → New** for you to review before saving. Radio changes check against your companion's settings and reboot the repeater only once everything is confirmed.
 - **Regions**: view and edit the region tree, flood permissions and default scope.
 - **⚙ menu**: Rename, Change admin password, Set guest password, Key management (import or export the private key) and Clear stats.
 - **One command at a time**: a repeater's replies don't say which command they answer, so commands to the same repeater (from any tab or user) take turns, late replies are dropped, reads retry once, and a change that gets no reply is checked by reading it back instead of being sent again. The page shows when it's waiting for a reply.
-- **Command log**: every command paired with its reply, who sent it and from where, and anything that went wrong. Admins only; the last 200 per repeater.
+- **Command log**: every command paired with its reply, who sent it and from where. Only a change that may not have applied is flagged (**Needs attention**); an unanswered read, or anything a retry fixed, isn't. Admins only; the last 200 per repeater.
 - **Neighbours**, **Flood advert**, **Refresh status**, **Command…**, and your **message allowance** (how many direct messages you can send before Home Assistant makes the next one wait).
 
 ### ⚙️ Settings
 
-Message display, reaction preferences, date and time format, and which nodes to show by default, saved per browser. The **Spam filter** section here is shared by everyone using this Home Assistant: its mode, how many rules are on, **+ New rule** and **Manage rules…**.
+Message display, reaction preferences, date and time format, and which nodes to show by default, saved per browser. Two sections are shared by everyone using this Home Assistant:
+
+- **Spam filter**: its mode, how many rules are on, **+ New rule** and **Manage rules…**.
+- **Message storage**: how much is stored and in which chats, how long channels, direct messages and rooms keep messages (a count, an age, or both), a total size limit, whether to delete spam after a few days, and per-chat exceptions.
 
 ## Screenshots
 
@@ -134,7 +143,7 @@ Copy `custom_components/meshcore_chat/` into your Home Assistant `config/custom_
 
 For walkthroughs of common tasks and things worth knowing (radio reboots, renaming entities), see [INSTRUCTIONS.md](./INSTRUCTIONS.md).
 
-> **Permissions.** Any Home Assistant user can read messages, use the panel, keep favourites and edit the spam filter. Changing radio or repeater settings, keys or channels, issuing commands, reading a repeater's command log, adding or removing contacts, clearing nodes and running traces need an **administrator**.
+> **Permissions.** Any Home Assistant user can read messages, use the panel, keep favourites and edit the spam filter. Changing radio or repeater settings, keys or channels, issuing commands, reading a repeater's command log, adding or removing contacts, clearing nodes, running traces, changing message storage and setting a custom firmware source need an **administrator**.
 
 ## Known limitations
 
