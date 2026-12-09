@@ -8,6 +8,8 @@ export interface Route {
   /** Node ids along the route, sender first when known; null where a hop couldn't be placed. */
   chain: Array<{ id: string; guessed: boolean; relay: boolean } | null>;
   hops: number;
+  /** Live only: when this panel first got the route (epoch s). Its journey is played from then. */
+  seenAt?: number;
 }
 
 export function toRoutes(events: RouteEvent[]): Route[] {
@@ -74,23 +76,47 @@ export function glowAt(routes: Route[], t: number, trail: number, speed: number,
 }
 
 /** Pulse positions at time `t` (each journey arrives at us at its heard time): for each route still travelling, where its pulse is and a short tail. */
-export function pulsesAt(routes: Route[], t: number, speed: number, pos: (id: string) => [number, number] | null) {
-  const d = hopTime(speed);
-  const out: Array<{ at: [number, number]; tail: Array<[number, number]>; fade: number }> = [];
+/** Seconds each hop takes on screen when a live message is played as it arrives. */
+export const LIVE_HOP_SECS = 0.45;
+
+export interface PulseFrame { at: [number, number] | null; tail: Array<[number, number]>; fade: number; trail?: boolean }
+
+/**
+ * What travelling messages show at time `t`:
+ * - a pulse (dot and short tail) for each route on its way. In replay a
+ *   journey arrives at us at its heard time; live, a route that just came in
+ *   (`seenAt`) is played from that moment, a hop every LIVE_HOP_SECS, so new
+ *   messages are seen travelling rather than having already arrived;
+ * - with `trail`, a faint line along each finished route, fading out over
+ *   the trail time (`trail: true`, no dot).
+ */
+export function pulsesAt(routes: Route[], t: number, speed: number, pos: (id: string) => [number, number] | null,
+  opts: { live?: boolean; trail?: number } = {}): PulseFrame[] {
+  const out: PulseFrame[] = [];
   for (const r of routes) {
     const pts = r.chain.map((h) => (h ? pos(h.id) : null)).filter((p): p is [number, number] => !!p);
     if (!pts.length) continue;
-    // The journey ends when we heard it, so it starts (hops × d) earlier.
-    const p = (t - (r.t - (pts.length - 1) * d)) / d;
-    if (p < 0 || p > pts.length - 1 + 0.6) continue;
-    const i = Math.min(pts.length - 1, Math.floor(p));
+    const playLive = !!opts.live && r.seenAt !== undefined;
+    const d = playLive ? LIVE_HOP_SECS : hopTime(speed);
+    // Replay: the journey ends when we heard it, so it starts (hops × d) earlier.
+    const start = playLive ? r.seenAt! : r.t - (pts.length - 1) * d;
+    const p = (t - start) / d;
+    if (p < 0) continue;
+    const end = pts.length - 1;
+    if (p > end + 0.6) {
+      // Arrived: a faint line along the route, fading over the trail.
+      const age = t - (start + end * d);
+      if (opts.trail && pts.length > 1 && age < opts.trail) out.push({ at: null, tail: pts, fade: 0.35 * (1 - age / opts.trail), trail: true });
+      continue;
+    }
+    const i = Math.min(end, Math.floor(p));
     const f = Math.min(1, p - i);
     const lerp = (a: [number, number], b: [number, number], k: number): [number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-    const at = i >= pts.length - 1 ? pts[pts.length - 1] : lerp(pts[i], pts[i + 1], f);
+    const at = i >= end ? pts[end] : lerp(pts[i], pts[i + 1], f);
     const back = Math.max(0, p - 1.5);
     const bi = Math.floor(back);
-    const from = bi >= pts.length - 1 ? pts[pts.length - 1] : lerp(pts[bi], pts[bi + 1], back - bi);
-    out.push({ at, tail: [from, ...pts.slice(bi + 1, i + 1), at], fade: p > pts.length - 1 ? 1 - (p - (pts.length - 1)) / 0.6 : 1 });
+    const from = bi >= end ? pts[end] : lerp(pts[bi], pts[bi + 1], back - bi);
+    out.push({ at, tail: [from, ...pts.slice(bi + 1, i + 1), at], fade: p > end ? 1 - (p - end) / 0.6 : 1 });
   }
   return out;
 }

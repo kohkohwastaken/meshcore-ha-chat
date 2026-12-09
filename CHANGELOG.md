@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.24
+
+- **Travelling messages in Live.** In Live, every message has already arrived by the time it's heard, so travelling messages showed almost nothing. Now each new message is played as it comes in: it travels from the sender to your radio over a few seconds. New messages are looked for every 3 seconds while Live is on (instead of 15).
+- **Trails behind travelling messages.** After a message arrives, a faint yellow line stays along its route and fades out over the trail time, in Live and in replay, so a busy period looks busy.
+
 ## 0.4.18-beta.23
 
 - **Repeater command log: only flags what needs you.** The header used to count every request that ever went unanswered as a "problem", even ones a retry had fixed. Requests go over the mesh, so the odd lost reply is normal. Now:

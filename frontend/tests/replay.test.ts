@@ -35,7 +35,7 @@ describe('replay helpers', () => {
   it('pulse moves hop by hop and then fades out', () => {
     const speed = 100;
     const mid = pulsesAt([R[0]], S + 17.5, speed, pos)[0];
-    expect(mid.at[1]).toBeCloseTo(0.5);
+    expect(mid.at![1]).toBeCloseTo(0.5);
     expect(pulsesAt([R[0]], S + 35 * 3, speed, pos)).toEqual([]);
   });
   it('a journey has arrived by the time it was heard, so Live shows nothing still travelling', () => {
@@ -74,5 +74,31 @@ describe('peakRelays', () => {
     const burst = [...rs, ...Array.from({ length: 50 }, (_, i) => mk(200000 + i, ['q']))].sort((x, y) => x.t - y.t);
     expect(peakRelays(burst, 0, 100000, trail)).toBe(brute);
     expect(peakRelays(burst, 150000, 300000, trail)).toBe(50);
+  });
+});
+
+import { LIVE_HOP_SECS } from '../src/utils/replay';
+describe('travelling messages, live and trails', () => {
+  const pos2 = (id: string): [number, number] | null => ({ a: [0, 0], b: [1, 0], c: [2, 0] } as Record<string, [number, number]>)[id] ?? null;
+  const route = (t: number, seenAt?: number) => ({ t, chat: 'c', sender: 's', hops: 3, seenAt,
+    chain: [{ id: 'a', guessed: false, relay: false }, { id: 'b', guessed: false, relay: true }, { id: 'c', guessed: false, relay: true }] });
+  it('live: a message that just came in travels from when it was seen, not before', () => {
+    const r = route(1000, 1010); // heard at 1000, reached the panel at 1010
+    const at = (t: number) => pulsesAt([r], t, 600, pos2, { live: true }).filter((p) => !p.trail);
+    expect(at(1009)).toEqual([]); // not yet
+    expect(at(1010 + LIVE_HOP_SECS / 2)[0].at![0]).toBeCloseTo(0.5); // half way along the first hop
+    expect(at(1010 + LIVE_HOP_SECS * 3)).toEqual([]); // arrived and faded
+  });
+  it('without Live, or before it came in live, journeys still end at the heard time', () => {
+    const r = route(1000, 1010);
+    expect(pulsesAt([r], 1000, 1, pos2, { live: false })[0].at).toEqual([2, 0]);
+  });
+  it('leaves a faint trail along the finished route, fading over the trail time', () => {
+    const r = route(1000);
+    const tr = (t: number) => pulsesAt([r], t, 1, pos2, { trail: 60 }).find((p) => p.trail);
+    expect(tr(1010)?.tail).toEqual([[0, 0], [1, 0], [2, 0]]);
+    expect(tr(1010)!.fade).toBeGreaterThan(tr(1040)!.fade);
+    expect(tr(1061)).toBeUndefined();
+    expect(pulsesAt([r], 1010, 1, pos2).some((p) => p.trail)).toBe(false); // no trail unless asked
   });
 });

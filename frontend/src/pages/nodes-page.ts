@@ -221,7 +221,8 @@ export class NodesPage extends LitElement {
     clearInterval(this._replayTimer);
     let n = 0;
     this._replayTimer = window.setInterval(() => {
-      if (++n % 5 === 0) void this._fetchNewRoutes();
+      // Live: look for new messages every tick, so they're played soon after they're heard.
+      if (this._replayLive || ++n % 5 === 0) void this._fetchNewRoutes();
       if (this._listLatest && !this._replayLive) this._refreshTrail();
     }, 3000);
   }
@@ -235,6 +236,8 @@ export class NodesPage extends LitElement {
     const have = new Set(routesIn(this._routes, last - 60, Infinity).map(key));
     const fresh = toRoutes(r.events).filter((x) => !have.has(key(x)));
     if (!fresh.length) return;
+    // Live: play each new message's journey from now, a little apart if several came at once.
+    if (this._replayLive) { const now = Date.now() / 1000; fresh.forEach((x, i) => { x.seenAt = now + i * 0.6; }); }
     this._routes = [...this._routes, ...fresh].sort((a, b) => a.t - b.t);
     this._routesLoadedAt = Date.now();
     keepRoutes(this.config?.entry_id ?? '', this._routesSince, this._routes);
@@ -325,6 +328,17 @@ export class NodesPage extends LitElement {
 
   /** Routes are loaded from this time on (epoch seconds; 0 = everything). */
   private _routesSince = Infinity;
+
+  private _replayViewMemo: { base: ReplayView; live: boolean; out: ReplayView } | null = null;
+  /** The replay settings for the map, with Live (the same object until either changes). */
+  private _replayView(): ReplayView | null {
+    if (!this._replay) return null;
+    const m = this._replayViewMemo;
+    if (m && m.base === this._replay && m.live === this._replayLive) return m.out;
+    const out = { ...this._replay, live: this._replayLive };
+    this._replayViewMemo = { base: this._replay, live: this._replayLive, out };
+    return out;
+  }
 
   private _shownMemo: { routes: Route[]; guessed: boolean; out: Route[] } | null = null;
   /** Routes as drawn: with "Include guessed hops" off, guessed hops become gaps. */
@@ -1698,7 +1712,7 @@ export class NodesPage extends LitElement {
             .hopStats=${this._hopStats}
             .heatRoutes=${this._layers.heat && !this._replayOn ? this._heardRoutes() : null}
             .routes=${this._shownRoutes()}
-            .replay=${this._replayOn ? this._replay : null}
+            .replay=${this._replayOn ? this._replayView() : null}
             ?replayHeat=${this._layers.heat}
             ?hideNodes=${!this._layers.nodes}
             .heatPalette=${this._palette}

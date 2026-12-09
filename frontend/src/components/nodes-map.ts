@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, HomeAssistant } from '../types';
 import type { DirectHop, DirectHopStats } from '../api';
-import { glowAt, peakRelays, pulsesAt, relayCounts, routesIn, type Route } from '../utils/replay';
+import { LIVE_HOP_SECS, glowAt, peakRelays, pulsesAt, relayCounts, routesIn, type Route } from '../utils/replay';
 import {
   NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters, usePointTooltips,
   type HaMapElement,
@@ -54,7 +54,7 @@ export function heatColour(palette: string): unknown[] {
 }
 
 /** Replay settings the map draws with. */
-export interface ReplayView { trail: number; speed: number; chats: Set<string> | null; from?: number; to?: number }
+export interface ReplayView { trail: number; speed: number; chats: Set<string> | null; from?: number; to?: number; live?: boolean }
 
 type GeoJSON = { type: 'FeatureCollection'; features: unknown[] };
 interface GlEvent { point: { x: number; y: number }; features?: Array<{ properties?: Record<string, unknown> }> }
@@ -545,7 +545,12 @@ export class NodesMap extends LitElement {
       this._setHeat(gl, [...glow].map(([id, g]) => [id, Math.min(1, g) * Math.max(0.3, Math.min(1, g / peak))]));
     } else this._setHeat(gl, null);
     if (!this.pulses) this._setPulses([]);
-    else this._setPulses(pulsesAt(routesIn(this.routes, t - 0.35 * r.speed, t + 41 * 0.35 * r.speed, r.chats), t, r.speed, (id) => this._posById.get(id) ?? null));
+    else {
+      // Routes on their way, plus the trail of those that arrived (live ones are played from when they came in).
+      const back = r.trail + 41 * Math.max(0.35 * r.speed, LIVE_HOP_SECS) + 120;
+      this._setPulses(pulsesAt(routesIn(this.routes, t - back, t + 41 * 0.35 * r.speed, r.chats), t, r.speed,
+        (id) => this._posById.get(id) ?? null, { live: r.live, trail: r.trail }));
+    }
     const now = performance.now();
     if (force || now - this._lastHopsAt > 250) {
       this._lastHopsAt = now;
@@ -595,8 +600,8 @@ export class NodesMap extends LitElement {
     this._pulseData = {
       type: 'FeatureCollection',
       features: pulses.flatMap((p) => [
-        { type: 'Feature', properties: { f: p.fade }, geometry: { type: 'LineString', coordinates: p.tail } },
-        { type: 'Feature', properties: { f: p.fade }, geometry: { type: 'Point', coordinates: p.at } },
+        { type: 'Feature', properties: { f: p.fade, w: p.trail ? 1.5 : 2.5 }, geometry: { type: 'LineString', coordinates: p.tail } },
+        ...(p.at ? [{ type: 'Feature', properties: { f: p.fade }, geometry: { type: 'Point', coordinates: p.at } }] : []),
       ]),
     };
     try {
@@ -606,7 +611,7 @@ export class NodesMap extends LitElement {
       else return;
       if (!gl.getLayer(PULSE_LINE_LAYER)) {
         gl.addLayer({ id: PULSE_LINE_LAYER, type: 'line', source: PULSE_SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
-          layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffeb3b', 'line-width': 2.5, 'line-opacity': ['*', 0.8, ['get', 'f']] } });
+          layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffeb3b', 'line-width': ['coalesce', ['get', 'w'], 2.5], 'line-opacity': ['*', 0.8, ['get', 'f']] } });
       }
       if (!gl.getLayer(PULSE_DOT_LAYER)) {
         gl.addLayer({ id: PULSE_DOT_LAYER, type: 'circle', source: PULSE_SOURCE, filter: ['==', ['geometry-type'], 'Point'],
