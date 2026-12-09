@@ -69,20 +69,26 @@ Message display, reaction preferences, date and time format, and which nodes to 
 
 <table>
 <tr>
+<td colspan="2"><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/nodes-replay.jpg"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/nodes-replay.jpg" alt="Replay on the Nodes map"></a></td>
+</tr>
+<tr>
+<td colspan="2"><b>Replay</b>: play back your stored messages' routes over any range, with travelling messages, a heatmap of where they were relayed, and the messages in the trail beside the map. <b>Live</b> follows new messages as they arrive.</td>
+</tr>
+<tr>
 <td width="50%"><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/nodes-map.jpg"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/nodes-map.jpg" alt="Nodes map"></a></td>
 <td width="50%"><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/repeater.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/repeater.png" alt="Repeater status"></a></td>
 </tr>
 <tr>
-<td><b>Nodes</b>: every node on the map, filtered by type, with the selected node's details beside it.</td>
+<td><b>Nodes</b>: every node on the map as dots, with hops and a heatmap from the layers button, your companion pinned at the top of the list.</td>
 <td><b>Repeaters</b>: live status, graphs, settings cards with Edit, and Refresh status for a managed repeater.</td>
 </tr>
 <tr>
 <td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/my-radio.png" alt="Companion"></a></td>
-<td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/settings.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/settings.png" alt="Settings"></a></td>
+<td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/settings.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/storage.png" alt="Message storage in Settings"></a></td>
 </tr>
 <tr>
 <td><b>Companion</b>: your companion's battery, location, quick actions and radio settings.</td>
-<td><b>Settings</b>: message, reaction, date and node preferences, saved per browser (the spam filter here is shared).</td>
+<td><b>Settings</b>: message storage (how long each kind of chat keeps messages, a total size limit, spam clean-up) plus message, reaction and date preferences. Click for the whole page.</td>
 </tr>
 <tr>
 <td><a href="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-filter.png"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/spam-filter.png" alt="Spam filter"></a></td>
@@ -96,7 +102,7 @@ Message display, reaction preferences, date and time format, and which nodes to 
 <td colspan="2" align="center"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/contacts.png" alt="Contacts" width="360"><br><b>Contacts</b>: grouped contacts, discovered nodes, Add manually and Share my contact.</td>
 </tr>
 <tr>
-<td colspan="2" align="center"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/phone-chat.jpg" alt="Chat on a phone" width="260"> &nbsp; <img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/phone-map.jpg" alt="Nodes map on a phone" width="260"><br><b>On a phone</b>: the tabs move to a bar along the bottom.</td>
+<td colspan="2" align="center"><img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/phone-chat.jpg" alt="Chat on a phone" width="260"> &nbsp; <img src="https://raw.githubusercontent.com/kohkohwastaken/meshcore-ha-chat/main/assets/screenshots/phone-map.jpg" alt="Replay on a phone" width="260"><br><b>On a phone</b>: the tabs move to a bar along the bottom; replay fits the map, settings and timeline on one screen.</td>
 </tr>
 </table>
 
