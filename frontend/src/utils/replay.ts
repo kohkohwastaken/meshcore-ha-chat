@@ -77,7 +77,7 @@ export function glowAt(routes: Route[], t: number, trail: number, speed: number,
 
 /** Pulse positions at time `t` (each journey arrives at us at its heard time): for each route still travelling, where its pulse is and a short tail. */
 /** Seconds each hop takes on screen when a live message is played as it arrives. */
-export const LIVE_HOP_SECS = 0.8;
+export const LIVE_HOP_SECS = 0.5;
 
 export interface PulseFrame { at: [number, number] | null; tail: Array<[number, number]>; fade: number; trail?: boolean }
 
@@ -103,7 +103,12 @@ export function pulsesAt(routes: Route[], t: number, speed: number, pos: (id: st
     const p = (t - start) / d;
     if (p < 0) continue;
     const end = pts.length - 1;
-    if (p > end + 0.6) {
+    // Live: the whole route shows (faintly) as soon as the message comes in, with the dot travelling along it.
+    if (playLive && opts.trail && pts.length > 1) {
+      const age = t - start;
+      if (age < opts.trail) out.push({ at: null, tail: pts, fade: 0.35 * (1 - age / opts.trail), trail: true });
+      if (p > end + 0.6) continue;
+    } else if (p > end + 0.6) {
       // Arrived: a faint line along the route, fading over the trail.
       const age = t - (start + end * d);
       if (opts.trail && pts.length > 1 && age < opts.trail) out.push({ at: null, tail: pts, fade: 0.35 * (1 - age / opts.trail), trail: true });

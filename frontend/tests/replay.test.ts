@@ -114,3 +114,13 @@ describe('arrived pulses fade without shrinking', () => {
     expect(later.fade).toBeLessThan(arrived.fade);
   });
 });
+
+describe('live: full route shows at once', () => {
+  it('draws the whole route as soon as a live message comes in, while the dot travels', () => {
+    const pos4 = (id: string): [number, number] | null => ({ a: [0, 0], b: [1, 0], c: [2, 0] } as Record<string, [number, number]>)[id] ?? null;
+    const r = { t: 1000, seenAt: 1010, chat: 'c', sender: 's', hops: 3, chain: ['a', 'b', 'c'].map((id) => ({ id, guessed: false, relay: true })) };
+    const f = pulsesAt([r], 1010.1, 600, pos4, { live: true, trail: 60 });
+    expect(f.find((p) => p.trail)?.tail).toEqual([[0, 0], [1, 0], [2, 0]]);
+    expect(f.find((p) => !p.trail)?.at).toBeTruthy();
+  });
+});

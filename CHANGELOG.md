@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.29
+
+- **Live: the whole route shows at once.** When a message comes in during Live, its full route appears straight away as a faint line, with the dot travelling along it, rather than the line only completing once the dot arrived. Live hops are also quicker (0.5 seconds each).
+
 ## 0.4.18-beta.28
 
 - **Fixed: travelling messages snapped between nodes in Live.** Live only redrew the map once a second, so a message played as it arrived jumped a hop or two at a time. Live now follows the clock smoothly (about 30 times a second), and each live hop takes 0.8 seconds, so you can watch the dot travel.
