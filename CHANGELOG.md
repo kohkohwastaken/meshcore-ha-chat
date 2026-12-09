@@ -2,10 +2,15 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.20
+
+- **Fixed: travelling messages never appeared in replay.** While replay updates the heatmap every frame, MapLibre's "map ready" check stays false, so the travelling-messages layer was never added. Layers now check that the map's style is loaded, which also makes dots, the heatmap and highlighted routes more reliable when the map is busy.
+- **Hops in the layers panel.** *Direct hops* is now **Hops**, with **Include guessed hops** under it and a choice of how hops show in replay: **Lines** (white when just used, fading to blue) or **Travelling messages** (each message moving hop by hop as a dot with a yellow trail). Outside replay, hops are always lines.
+
 ## 0.4.18-beta.19
 
 - **Fixed: the map coming back empty after switching tabs.** The Nodes page is rebuilt each time its tab opens, and it asked Home Assistant for routes and direct hops all over again, with requests from earlier visits still queued. On a busy mesh the map could stay without heat, hops or routes for many seconds. The last routes and hops are now kept between visits, so the map is drawn at once and refreshed quietly, and a request already on its way is shared instead of sent again.
-- **Choose how replay draws routes.** The layers panel has a new **Travelling messages** tick (each message moving hop by hop as a dot with a yellow trail) beside **Direct hops** (the hops used within the trail, white when just used, fading to blue). Use either or both. During replay the legend explains which is which.
+- **Choose how replay draws routes** (reworked in beta.20).
 
 ## 0.4.18-beta.18
 

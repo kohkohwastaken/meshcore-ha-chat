@@ -170,7 +170,7 @@ Open the contact and click **Remove**, then confirm. It comes off your radio str
 - **Show on map** (from a contact or node's details) jumps to that node, if it has a location.
 - **You**: your own companion is pinned to the top of the node list beside the map, whatever the filters, and drawn on the map with a white ring.
 - **Search** sits at the top of the node list beside the map (in the toolbar on phones and in List view).
-- **Map buttons** (top right): ⤢ shows every node; the **layers** button chooses what the map shows (nodes, direct hops with or without guessed hops, and the heatmap with its colours); the **home** button zooms to your companion.
+- **Map buttons** (top right): ⤢ shows every node; the **layers** button chooses what the map shows: nodes; **hops** (with or without guessed ones, and in replay shown as lines or as travelling messages); and the heatmap with its colours; the **home** button zooms to your companion.
 
 ### Replay
 

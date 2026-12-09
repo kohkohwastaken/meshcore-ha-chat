@@ -10,6 +10,16 @@ import {
 import { setHeatPalette, setMapLayers, setShowGuessedHops, setShowPulses, type MapLayers } from '../utils/display-prefs';
 import { homeIcon, layersIcon } from '../utils/icons';
 
+/**
+ * Whether layers can be added. MapLibre's isStyleLoaded() also waits for every
+ * source to finish loading, so it stays false while replay updates the heatmap
+ * each frame; the style itself being loaded is what adding a layer needs.
+ */
+function styleReady(gl: unknown): boolean {
+  const g = gl as { style?: { _loaded?: boolean }; isStyleLoaded?: () => boolean };
+  return g.style?._loaded ?? !!g.isStyleLoaded?.();
+}
+
 /** At most this many hops are drawn, the most used first. */
 const MAX_HOPS = 600;
 /** Without direct map access, HA's own (much slower) paths are used for at most this many. */
@@ -148,6 +158,8 @@ export class NodesMap extends LitElement {
   @property({ type: Boolean }) guessed = true;
   /** Replay: draw messages travelling (moving dot and trail). */
   @property({ type: Boolean }) pulses = true;
+  /** The hop style chosen in the layers panel (travelling rather than lines). */
+  @property({ type: Boolean }) travelStyle = true;
   @state() private _layersOpen = false;
   @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
@@ -288,7 +300,7 @@ export class NodesMap extends LitElement {
       border: 1px solid var(--divider-color, #ddd); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); color: var(--primary-text-color); }
     .layers-panel h5 { margin: 2px 6px 4px; font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
     .layers-panel label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; cursor: pointer; }
-    .when-replay { margin-left: auto; font-size: 10.5px; color: var(--secondary-text-color); }
+    .sub-h { padding: 6px 6px 0 30px; font-size: 11.5px; color: var(--secondary-text-color); }
     .layers-panel label.sub { padding-left: 30px; font-size: 12px; }
     .palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 6px 6px 30px; }
     .palettes button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 4px 6px; border-radius: 6px;
@@ -476,7 +488,7 @@ export class NodesMap extends LitElement {
     try {
       const src = gl.getSource(HEAT_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) src.setData(this._heatData);
-      else if (gl.isStyleLoaded?.()) gl.addSource(HEAT_SOURCE, { type: 'geojson', data: this._heatData });
+      else if (styleReady(gl)) gl.addSource(HEAT_SOURCE, { type: 'geojson', data: this._heatData });
       else {
         // Map not ready yet: try again shortly (a newer call cancels this).
         this._heatRetry = window.setTimeout(() => this._setHeat(gl, weights), 200);
@@ -590,7 +602,7 @@ export class NodesMap extends LitElement {
     try {
       const src = gl.getSource(PULSE_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) src.setData(this._pulseData);
-      else if (gl.isStyleLoaded?.()) gl.addSource(PULSE_SOURCE, { type: 'geojson', data: this._pulseData });
+      else if (styleReady(gl)) gl.addSource(PULSE_SOURCE, { type: 'geojson', data: this._pulseData });
       else return;
       if (!gl.getLayer(PULSE_LINE_LAYER)) {
         gl.addLayer({ id: PULSE_LINE_LAYER, type: 'line', source: PULSE_SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
@@ -612,7 +624,7 @@ export class NodesMap extends LitElement {
       const src = gl.getSource(HOP_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) src.setData(data);
       else {
-        if (!gl.isStyleLoaded?.()) return;
+        if (!styleReady(gl)) return;
         gl.addSource(HOP_SOURCE, { type: 'geojson', data });
       }
       const below = gl.getLayer(NODE_LAYER) ? NODE_LAYER : undefined;
@@ -762,7 +774,7 @@ export class NodesMap extends LitElement {
       const src = gl.getSource(FOCUS_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) { src.setData(data); return; }
       if (!pts.length) return;
-      if (!gl.isStyleLoaded?.()) { setTimeout(() => this._drawFocus(map), 200); return; }
+      if (!styleReady(gl)) { setTimeout(() => this._drawFocus(map), 200); return; }
       gl.addSource(FOCUS_SOURCE, { type: 'geojson', data });
       const below = gl.getLayer(NODE_LAYER) ? NODE_LAYER : undefined;
       gl.addLayer({ id: FOCUS_LINE, type: 'line', source: FOCUS_SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
@@ -867,7 +879,7 @@ export class NodesMap extends LitElement {
       const src = gl.getSource(NODE_SOURCE) as { setData?: (d: unknown) => void } | undefined;
       if (src?.setData) src.setData(data);
       else {
-        if (!gl.isStyleLoaded?.()) {
+        if (!styleReady(gl)) {
           // Not ready yet, and its ready event may already have passed: try again shortly.
           clearTimeout(this._dotRetry);
           this._dotRetry = window.setTimeout(() => { if (this._dotsDrawn) this._applyDots(gl); }, 200);
@@ -958,11 +970,14 @@ export class NodesMap extends LitElement {
     return html`<div class="layers-panel" role="group" aria-label="Map shows" @keydown=${(e: Event) => e.stopPropagation()}>
       <h5>Map shows</h5>
       ${tick('nodes', 'Nodes', '')}
-      ${tick('hops', 'Direct hops', 'Lines between nodes heard passing messages straight to each other')}
+      ${tick('hops', 'Hops', 'The hops messages took between nodes')}
       ${L.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
-        <input type="checkbox" .checked=${this.guessed} @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>` : nothing}
-      <label title="In replay: each message moves hop by hop as a dot with a short yellow trail">
-        <input type="checkbox" .checked=${this.pulses} @change=${(e: Event) => setShowPulses((e.target as HTMLInputElement).checked)} />Travelling messages <span class="when-replay">replay</span></label>
+        <input type="checkbox" .checked=${this.guessed} @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>
+        <div class="sub-h">In replay, show hops as</div>
+        <label class="sub" title="Each hop used within the trail as a line: white when just used, fading to blue">
+          <input type="radio" name="hop-style" .checked=${!this.travelStyle} @change=${() => setShowPulses(false)} />Lines</label>
+        <label class="sub" title="Each message moving hop by hop as a dot with a short yellow trail">
+          <input type="radio" name="hop-style" .checked=${this.travelStyle} @change=${() => setShowPulses(true)} />Travelling messages</label>` : nothing}
       ${tick('heat', 'Heatmap', 'Where your heard messages were relayed')}
       ${L.heat ? html`<div class="palettes" role="radiogroup" aria-label="Heatmap colours">
         ${Object.entries(HEAT_PALETTES).map(([id, p]) => html`<button role="radio" aria-checked=${id === this.heatPalette}

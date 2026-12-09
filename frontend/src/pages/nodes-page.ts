@@ -1681,7 +1681,8 @@ export class NodesPage extends LitElement {
             selfKey=${String(this._self?.public_key ?? '').toLowerCase()}
             .layers=${this._layers}
             ?guessed=${this._guessed}
-            ?pulses=${this._pulses}
+            ?pulses=${this._layers.hops && this._pulses}
+            ?travelStyle=${this._pulses}
             .home=${this._home}
             ?loading=${this._mapLoading}
             .selected=${card}
@@ -1695,7 +1696,7 @@ export class NodesPage extends LitElement {
             ?replayHeat=${this._layers.heat}
             ?hideNodes=${!this._layers.nodes}
             .heatPalette=${this._palette}
-            ?replayHops=${this._layers.hops}
+            ?replayHops=${this._layers.hops && !this._pulses}
             @node-selected=${(e: CustomEvent<{ node: Contact }>) => { this._mapCard = e.detail.node; }}>
           </meshcore-nodes-map>
           ${card ? this._renderMapCard(card) : nothing}
