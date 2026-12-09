@@ -823,8 +823,12 @@ export class NodesPage extends LitElement {
       padding: 4px;
     }
 
+    /* With search: the box stays put and only the rows below it scroll. */
+    .map-list.has-search { display: flex; flex-direction: column; overflow: hidden; }
+    .map-list-rows { flex: 1; min-height: 0; overflow-y: auto; }
+
     @media (max-width: 870px) {
-      .map-list { display: none; }
+      .map-list, .map-list.has-search { display: none; }
     }
 
     .map-row {
@@ -869,7 +873,7 @@ export class NodesPage extends LitElement {
       background: rgba(3, 169, 244, 0.18); color: var(--primary-color, #03a9f4); }
     .self-dot { box-shadow: 0 0 0 2px var(--card-background-color), 0 0 0 3.5px #fff; }
     .slim-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 12.5px; }
-    .list-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 6px 8px;
+    .list-search { flex: none; display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 6px 8px;
       border: 1px solid var(--divider-color, #444); border-radius: 8px; background: var(--card-background-color); color: var(--secondary-text-color); }
     .list-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--primary-text-color); font: inherit; font-size: 13px; }
     .list-search .clear-search { position: static; }
@@ -1647,12 +1651,13 @@ export class NodesPage extends LitElement {
     const me = this._self && (!q || (this._self.adv_name || '').toLowerCase().includes(q) || 'you'.startsWith(q)) ? this._self : null;
     return html`
       <div class="map-split">
-        ${this._replayOn ? this._renderTrailList() : html`<div class="map-list" role="list" aria-label="Nodes">
+        ${this._replayOn ? this._renderTrailList() : html`<div class="map-list has-search">
           <div class="list-search">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
             <input type="text" placeholder="Search nodes…" aria-label="Search nodes" .value=${this._searchQuery} @input=${this._onSearchInput}>
             ${this._searchQuery ? html`<button class="clear-search" aria-label="Clear search" @click=${() => { this._searchQuery = ''; this._loadPage(true); }}>✕</button>` : nothing}
           </div>
+          <div class="map-list-rows" role="list" aria-label="Nodes">
           ${me ? html`<button role="listitem" class="map-row self-row ${this._isSelf(card) ? 'on' : ''}"
               @click=${() => this._focusOnMap(me)}
               @mouseenter=${() => { this._hoverNode = me; }} @mouseleave=${() => { this._hoverNode = null; }}>
@@ -1673,6 +1678,7 @@ export class NodesPage extends LitElement {
               </span>
             </button>`)}
           ${list.length === 0 ? html`<div class="map-row-meta" style="padding:12px">No nodes match</div>` : nothing}
+          </div>
         </div>`}
         <div class="map-wrap">
           <meshcore-nodes-map

@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.21
+
+- **Fixed:** in the node list beside the map, the scrollbar ran up behind the search box. The search now sits above the list, and only the nodes below it scroll.
+
 ## 0.4.18-beta.20
 
 - **Fixed: travelling messages never appeared in replay.** While replay updates the heatmap every frame, MapLibre's "map ready" check stays false, so the travelling-messages layer was never added. Layers now check that the map's style is loaded, which also makes dots, the heatmap and highlighted routes more reliable when the map is busy.
