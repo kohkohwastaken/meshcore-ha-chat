@@ -9,7 +9,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, Channel, HomeAssistant, PanelConfig } from '../types';
 import {
-  getContactsPaginated, getNodeCounts, clearStaleNodes, getDirectHops, getRouteEvents,
+  getContactsPaginated, getNodeCounts, clearStaleNodes, getDirectHops, getRouteEvents, getDeviceConfig,
 } from '../api';
 import { toRoutes, routesIn, relayCounts, type Route } from '../utils/replay';
 import '../components/replay-bar';
@@ -257,6 +257,40 @@ export class NodesPage extends LitElement {
   private _routesWant(): number {
     return this._sortBy === 'found' ? 0 : heardFromSecs(this._heard);
   }
+
+  /**
+   * Our own companion, as a node: every message starts or ends here, so it's
+   * on the map and pinned to the top of the list whatever the filters.
+   */
+  @state() private _self: Contact | null = null;
+  private _selfLoading = false;
+  private async _loadSelf() {
+    if (!this.hass || this._self || this._selfLoading) return;
+    this._selfLoading = true;
+    try {
+      const c = await getDeviceConfig(this.hass, this.config?.entry_id);
+      const key = String(c.pubkey ?? '').toLowerCase();
+      const lat = Number(c.latitude), lon = Number(c.longitude);
+      this._self = {
+        public_key: key, pubkey_prefix: key.slice(0, 12), adv_name: c.name || 'Your companion', type: 1,
+        adv_lat: Number.isFinite(lat) ? lat : 0, adv_lon: Number.isFinite(lon) ? lon : 0,
+        added_to_node: false, last_advert: Date.now() / 1000, isSelf: true,
+      } as unknown as Contact;
+    } catch { /* no device info: nothing to pin */ } finally { this._selfLoading = false; }
+  }
+  private _isSelf(c: Contact | null | undefined): boolean {
+    return !!c && !!this._self && String(c.public_key ?? '').toLowerCase() === String(this._self.public_key).toLowerCase();
+  }
+  /** The nodes given to the map: the shown ones (or all, in replay) plus our companion. */
+  private _withSelf(nodes: Contact[]): Contact[] {
+    if (!this._self || nodes.some((c) => this._isSelf(c))) return nodes;
+    const m = this._withSelfMemo;
+    if (m && m.nodes === nodes && m.self === this._self) return m.out;
+    const out = [this._self, ...nodes];
+    this._withSelfMemo = { nodes, self: this._self, out };
+    return out;
+  }
+  private _withSelfMemo: { nodes: Contact[]; self: Contact; out: Contact[] } | null = null;
 
   /** Every node with a known position, ignoring the toolbar's filters: replay places routes with these. */
   @state() private _replayNodes: Contact[] = [];
@@ -815,6 +849,9 @@ export class NodesPage extends LitElement {
     .content-area.map-view .map-split { min-height: 320px; }
     .trail-row { cursor: pointer; }
     .tb-grow { flex: 1; }
+    .you { margin-left: 4px; padding: 0 6px; border-radius: 8px; font-size: 10.5px; font-weight: 500; vertical-align: 1px;
+      background: rgba(3, 169, 244, 0.18); color: var(--primary-color, #03a9f4); }
+    .self-dot { box-shadow: 0 0 0 2px var(--card-background-color), 0 0 0 3.5px #fff; }
     .slim-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 12.5px; }
     .list-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 6px 8px;
       border: 1px solid var(--divider-color, #444); border-radius: 8px; background: var(--card-background-color); color: var(--secondary-text-color); }
@@ -1533,6 +1570,7 @@ export class NodesPage extends LitElement {
     if (!this._home) {
       void loadOwnPosition(this.hass, this.config?.entry_id).then((pos) => { this._home = pos; });
     }
+    void this._loadSelf();
     try {
       const nodeTypes = this._typeParams();
       const search = this._searchQuery.trim() || undefined;
@@ -1590,6 +1628,7 @@ export class NodesPage extends LitElement {
       .sort(this._compare)
       .slice(0, 300);
     const card = this._mapCard;
+    const me = this._self && (!q || (this._self.adv_name || '').toLowerCase().includes(q) || 'you'.startsWith(q)) ? this._self : null;
     return html`
       <div class="map-split">
         ${this._replayOn ? this._renderTrailList() : html`<div class="map-list" role="list" aria-label="Nodes">
@@ -1598,7 +1637,16 @@ export class NodesPage extends LitElement {
             <input type="text" placeholder="Search nodes…" aria-label="Search nodes" .value=${this._searchQuery} @input=${this._onSearchInput}>
             ${this._searchQuery ? html`<button class="clear-search" aria-label="Clear search" @click=${() => { this._searchQuery = ''; this._loadPage(true); }}>✕</button>` : nothing}
           </div>
-          ${list.map((c) => html`
+          ${me ? html`<button role="listitem" class="map-row self-row ${this._isSelf(card) ? 'on' : ''}"
+              @click=${() => this._focusOnMap(me)}
+              @mouseenter=${() => { this._hoverNode = me; }} @mouseleave=${() => { this._hoverNode = null; }}>
+              <span class="map-dot self-dot" style="background:${TYPE_COLORS[1]}"></span>
+              <span class="map-row-text">
+                <span class="map-row-name">${me.adv_name} <span class="you">You</span></span>
+                <span class="map-row-meta">Your companion${hasPosition(me) ? '' : ' · no location set'}</span>
+              </span>
+            </button>` : nothing}
+          ${list.filter((c) => !this._isSelf(c)).map((c) => html`
             <button role="listitem" class="map-row ${card?.public_key === c.public_key ? 'on' : ''}"
               @click=${() => this._focusOnMap(c)}
               @mouseenter=${() => { this._hoverNode = c; }} @mouseleave=${() => { this._hoverNode = null; }}>
@@ -1613,7 +1661,8 @@ export class NodesPage extends LitElement {
         <div class="map-wrap">
           <meshcore-nodes-map
             .hass=${this.hass}
-            .nodes=${this._replayOn && this._replayNodes.length ? this._replayNodes : shown}
+            .nodes=${this._withSelf(this._replayOn && this._replayNodes.length ? this._replayNodes : shown)}
+            selfKey=${String(this._self?.public_key ?? '').toLowerCase()}
             .layers=${this._layers}
             ?guessed=${this._guessed}
             .home=${this._home}
@@ -1716,6 +1765,15 @@ export class NodesPage extends LitElement {
   }
 
   private _renderMapCard(c: Contact) {
+    if (this._isSelf(c)) {
+      return html`<div class="map-card">
+        <button class="map-card-close" aria-label="Close" @click=${() => { this._mapCard = null; }}>✕</button>
+        <div class="map-row-name">${c.adv_name} <span class="you">You</span></div>
+        <div class="map-row-meta">Your companion · ${String(c.public_key).slice(0, 12)}</div>
+        <div class="map-row-meta">${hasPosition(c) ? `${c.adv_lat.toFixed(4)}, ${c.adv_lon.toFixed(4)}` : 'No location set. Set one on the Companion tab to place your radio on the map.'}</div>
+        <button class="sort-select" style="margin-top:8px" @click=${() => this.dispatchEvent(new CustomEvent('meshcore-open-tab', { detail: { tab: 'radio' }, bubbles: true, composed: true }))}>Open Companion tab</button>
+      </div>`;
+    }
     if (this._isNarrow && !this._cardOpen) {
       return html`
         <div class="map-card map-bar">

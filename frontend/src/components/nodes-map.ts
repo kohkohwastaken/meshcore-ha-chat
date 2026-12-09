@@ -119,6 +119,8 @@ function position(node: Contact): Placed | null {
 export class NodesMap extends LitElement {
   @property({ attribute: false }) nodes: Contact[] = [];
   @property({ attribute: false }) home: { lat: number; lon: number } | null = null;
+  /** Our own radio's public key (lower case), drawn with a ring. */
+  @property() selfKey = '';
   @property({ type: Boolean }) loading = false;
   /** Node to highlight (its card is open). */
   @property({ attribute: false }) selected: Contact | null = null;
@@ -779,13 +781,13 @@ export class NodesMap extends LitElement {
       this._dotByKey.set(key, p.node);
       return {
         type: 'Feature',
-        properties: { k: key, c: TYPE_COLORS[p.node.type] ?? '#9e9e9e', s: on.has(key) ? 1 : 0,
-          tip: `${p.node.adv_name || key.slice(0, 12)} · ${key.slice(0, 2)}` },
+        properties: { k: key, c: TYPE_COLORS[p.node.type] ?? '#9e9e9e', s: on.has(key) ? 1 : 0, m: key && key === this.selfKey ? 1 : 0,
+          tip: key && key === this.selfKey ? `${p.node.adv_name || 'Your radio'} · you` : `${p.node.adv_name || key.slice(0, 12)} · ${key.slice(0, 2)}` },
         geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       };
     });
     // The selected dot last, so it's drawn on top.
-    features.sort((a, b) => a.properties.s - b.properties.s);
+    features.sort((a, b) => a.properties.s * 2 + a.properties.m - (b.properties.s * 2 + b.properties.m));
     this._dotData = { type: 'FeatureCollection', features };
     this._shown = features.length;
     this._dotsDrawn = true;
@@ -874,9 +876,12 @@ export class NodesMap extends LitElement {
           id: NODE_LAYER, type: 'circle', source: NODE_SOURCE,
           paint: {
             'circle-color': ['get', 'c'],
-            'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, ['case', ['==', ['get', 's'], 1], 7, 3.5], 12, ['case', ['==', ['get', 's'], 1], 10, 6]],
-            'circle-stroke-color': ['case', ['==', ['get', 's'], 1], '#ffffff', 'rgba(0, 0, 0, 0.7)'],
-            'circle-stroke-width': ['case', ['==', ['get', 's'], 1], 3, 1],
+            // Selected dots are largest; our own radio has a white ring so it stands out.
+            'circle-radius': ['interpolate', ['linear'], ['zoom'],
+              6, ['case', ['==', ['get', 's'], 1], 7, ['==', ['get', 'm'], 1], 6, 3.5],
+              12, ['case', ['==', ['get', 's'], 1], 10, ['==', ['get', 'm'], 1], 9, 6]],
+            'circle-stroke-color': ['case', ['any', ['==', ['get', 's'], 1], ['==', ['get', 'm'], 1]], '#ffffff', 'rgba(0, 0, 0, 0.7)'],
+            'circle-stroke-width': ['case', ['==', ['get', 's'], 1], 3, ['==', ['get', 'm'], 1], 2.5, 1],
           },
         });
       }

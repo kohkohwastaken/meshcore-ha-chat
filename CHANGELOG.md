@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.18
+
+- **Your companion on the Nodes map.** Your own radio is now pinned to the top of the node list beside the map, marked **You**, whatever the All/Added/Discovered, type and Heard filters (search still applies). It's drawn on the map as a ringed dot, in normal view and in replay, so routes visibly start or end at your radio. Clicking it shows its key and location, with a shortcut to the Companion tab.
+
 ## 0.4.18-beta.17
 
 - **Replay layout.** While replay is on, the toolbar holds only replay's settings (range, speed, trail, chats, Live) and **Close**; everything that doesn't affect replay is hidden until you close it. The bar under the map is now one slim row: play controls and a full-width timeline (the time sits under it on phones).

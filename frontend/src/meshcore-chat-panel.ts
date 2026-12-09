@@ -635,8 +635,15 @@ export class MeshCorePanel extends LitElement {
     this._unread.subscribe(() => this.requestUpdate());
   }
 
+  /** Pages can ask for another tab (e.g. the Nodes map's "Open Companion tab"). */
+  private _onOpenTab = (e: Event) => {
+    const tab = (e as CustomEvent<{ tab: PanelTab }>).detail?.tab;
+    if (tab) this._setTab(tab);
+  };
+
   connectedCallback() {
     super.connectedCallback();
+    this.addEventListener('meshcore-open-tab', this._onOpenTab);
     this._loadData();
     this._setupSubscriptions();
     window.addEventListener('resize', this._fitHeight);
@@ -662,6 +669,7 @@ export class MeshCorePanel extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this.removeEventListener('meshcore-open-tab', this._onOpenTab);
     window.removeEventListener('resize', this._fitHeight);
     window.visualViewport?.removeEventListener('resize', this._fitHeight);
     this._teardownSubscriptions();
