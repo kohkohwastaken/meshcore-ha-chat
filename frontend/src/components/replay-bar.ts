@@ -122,7 +122,7 @@ export class ReplayBar extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     cancelAnimationFrame(this._raf);
-    clearInterval(this._liveTimer);
+    cancelAnimationFrame(this._liveTimer);
     document.removeEventListener('click', this._closeChats);
   }
 
@@ -150,11 +150,19 @@ export class ReplayBar extends LitElement {
     // Live follows now, so a custom range that ends in the past gives way to the last day.
     if (on && this._range === 'custom') { this._range = '24h'; try { localStorage.setItem(RANGE_KEY, '24h'); } catch { /* */ } this._emitRange(); this._emitSettings(); }
     this._live = on;
-    clearInterval(this._liveTimer);
+    cancelAnimationFrame(this._liveTimer);
     if (on) {
       this._stop();
       this._setT(this._t1);
-      this._liveTimer = window.setInterval(() => this._setT(this._t1), 1000);
+      // Follow the clock every frame (about 30 a second), so messages played
+      // as they arrive glide along their hops instead of jumping once a second.
+      let last = 0;
+      const tick = (ts: number) => {
+        if (!this._live) return;
+        if (ts - last >= 33) { last = ts; this._setT(this._t1); }
+        this._liveTimer = requestAnimationFrame(tick);
+      };
+      this._liveTimer = requestAnimationFrame(tick);
     }
     this.dispatchEvent(new CustomEvent('replay-live', { detail: { live: on } }));
   }

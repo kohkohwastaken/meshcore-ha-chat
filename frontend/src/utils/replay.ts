@@ -77,7 +77,7 @@ export function glowAt(routes: Route[], t: number, trail: number, speed: number,
 
 /** Pulse positions at time `t` (each journey arrives at us at its heard time): for each route still travelling, where its pulse is and a short tail. */
 /** Seconds each hop takes on screen when a live message is played as it arrives. */
-export const LIVE_HOP_SECS = 0.45;
+export const LIVE_HOP_SECS = 0.8;
 
 export interface PulseFrame { at: [number, number] | null; tail: Array<[number, number]>; fade: number; trail?: boolean }
 
