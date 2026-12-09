@@ -113,7 +113,8 @@ export function pulsesAt(routes: Route[], t: number, speed: number, pos: (id: st
     const f = Math.min(1, p - i);
     const lerp = (a: [number, number], b: [number, number], k: number): [number, number] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
     const at = i >= end ? pts[end] : lerp(pts[i], pts[i + 1], f);
-    const back = Math.max(0, p - 1.5);
+    // Once arrived the tail stays put while it fades, rather than shrinking into the end.
+    const back = Math.max(0, Math.min(p, end) - 1.5);
     const bi = Math.floor(back);
     const from = bi >= end ? pts[end] : lerp(pts[bi], pts[bi + 1], back - bi);
     out.push({ at, tail: [from, ...pts.slice(bi + 1, i + 1), at], fade: p > end ? 1 - (p - end) / 0.6 : 1 });

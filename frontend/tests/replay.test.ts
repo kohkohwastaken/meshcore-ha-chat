@@ -102,3 +102,15 @@ describe('travelling messages, live and trails', () => {
     expect(pulsesAt([r], 1010, 1, pos2).some((p) => p.trail)).toBe(false); // no trail unless asked
   });
 });
+
+describe('arrived pulses fade without shrinking', () => {
+  it('keeps the same tail while fading out at the end', () => {
+    const pos3 = (id: string): [number, number] | null => ({ a: [0, 0], b: [1, 0], c: [2, 0] } as Record<string, [number, number]>)[id] ?? null;
+    const r = { t: 1000, chat: 'c', sender: 's', hops: 3, chain: ['a', 'b', 'c'].map((id) => ({ id, guessed: false, relay: true })) };
+    const d = 0.35; // speed 1
+    const at = (t: number) => pulsesAt([r], t, 1, pos3).filter((p) => !p.trail)[0];
+    const arrived = at(1000), later = at(1000 + d * 0.4);
+    expect(later.tail).toEqual(arrived.tail);
+    expect(later.fade).toBeLessThan(arrived.fade);
+  });
+});

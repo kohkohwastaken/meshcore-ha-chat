@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.27
+
+- **Fixed:** a travelling message's bright tail shrank into its destination as it faded after arriving. It now stays where it stopped and fades out in place, leaving the faint full-length trail.
+
 ## 0.4.18-beta.26
 
 - **Guessed hops explained.** The layers panel now says what a guessed hop is: a route names each repeater only by a short ID, which several can share; when they do the nearest is assumed, so a guessed (dashed) hop may be the wrong repeater.
