@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.25
+
+- **Hop style outside replay.** With **Travelling messages** chosen, the hop lines on the still map are now yellow like the travelling messages (guessed ones paler and dashed), instead of always blue. The setting is now called **Hop style**, since it applies in and out of replay.
+
 ## 0.4.18-beta.24
 
 - **Travelling messages in Live.** In Live, every message has already arrived by the time it's heard, so travelling messages showed almost nothing. Now each new message is played as it comes in: it travels from the sender to your radio over a few seconds. New messages are looked for every 3 seconds while Live is on (instead of 15).

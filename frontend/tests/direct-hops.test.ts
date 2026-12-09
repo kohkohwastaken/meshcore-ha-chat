@@ -6,6 +6,8 @@ describe('direct hops', () => {
   it('colours by use, guess, selection', () => {
     expect(hopColour(1, false, false, false)).toBe('rgba(100, 181, 246, 0.90)');
     expect(hopColour(0, true, false, false)).toBe('rgba(255, 167, 38, 0.30)');
+    expect(hopColour(1, false, false, false, true)).toBe('rgba(255, 235, 59, 0.90)'); // travelling style: yellow
+    expect(hopColour(0, true, false, false, true)).toBe('rgba(255, 245, 157, 0.30)');
     expect(hopColour(0.5, false, true, false)).toMatch(/0\.12/);
     expect(hopColour(0.5, true, true, true)).toBe('#03a9f4');
   });

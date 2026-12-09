@@ -70,11 +70,16 @@ interface GlMap {
   on(type: string, layerOrFn: unknown, fn?: unknown): void;
 }
 
-/** Line colour for a hop: stronger the more it's used; amber when one end was guessed. */
-export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean): string {
-  if (on) return '#03a9f4';
+/**
+ * Line colour for a hop: stronger the more it's used; amber when one end was
+ * guessed. With the travelling style chosen, yellow like the travelling
+ * messages (guessed ones paler; they're also dashed).
+ */
+export function hopColour(t: number, guessed: boolean, dim: boolean, on: boolean, travel = false): string {
+  if (on) return travel ? '#ffffff' : '#03a9f4';
   if (dim) return 'rgba(150, 150, 150, 0.12)';
   const a = (0.3 + 0.6 * Math.max(0, Math.min(1, t))).toFixed(2);
+  if (travel) return guessed ? `rgba(255, 245, 157, ${a})` : `rgba(255, 235, 59, ${a})`;
   return guessed ? `rgba(255, 167, 38, ${a})` : `rgba(100, 181, 246, ${a})`;
 }
 
@@ -356,7 +361,7 @@ export class NodesMap extends LitElement {
       this._markSelected();
       if (this._dotsDrawn) this._drawDots(map);
     }
-    if (!this.replay && (first || ['hops', 'nodes', 'home', 'selected', 'replay'].some((k) => changed.has(k)))) this._drawHops(map);
+    if (!this.replay && (first || ['hops', 'nodes', 'home', 'selected', 'replay', 'travelStyle'].some((k) => changed.has(k)))) this._drawHops(map);
     if (!this.replay && (first || ['heatRoutes', 'nodes', 'replay'].some((k) => changed.has(k)))) this._drawHeat(map);
     if (changed.has('replay') || changed.has('replayHeat') || changed.has('replayHops') || changed.has('pulses') || changed.has('routes')) {
       this._peak = null;
@@ -405,7 +410,7 @@ export class NodesMap extends LitElement {
       const t = Math.log1p(h.count) / Math.log1p(max);
       return {
         a, b, guessed,
-        colour: hopColour(t, guessed, !!sel && !on, on),
+        colour: hopColour(t, guessed, !!sel && !on, on, this.travelStyle),
         width: (1 + 4 * t) + (on ? 1.5 : 0),
         tip: `${a.name} ⇄ ${b.name}: ${h.count} message${h.count === 1 ? '' : 's'} passed straight between them${guessed ? ' (one end guessed)' : ''}`,
       };
@@ -978,7 +983,7 @@ export class NodesMap extends LitElement {
       ${tick('hops', 'Hops', 'The hops messages took between nodes')}
       ${L.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
         <input type="checkbox" .checked=${this.guessed} @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>
-        <div class="sub-h">In replay, show hops as</div>
+        <div class="sub-h" title="Outside replay both show the hops as lines, in that style's colour">Hop style</div>
         <label class="sub" title="Each hop used within the trail as a line: white when just used, fading to blue">
           <input type="radio" name="hop-style" .checked=${!this.travelStyle} @change=${() => setShowPulses(false)} />Lines</label>
         <label class="sub" title="Each message moving hop by hop as a dot with a short yellow trail">
@@ -1035,8 +1040,8 @@ export class NodesMap extends LitElement {
           ${this.replayHops ? html`<span class="dot" style="background:#e3f2fd;margin-left:8px"></span>Hop just used
             <span class="dot" style="background:#64b5f6;margin-left:8px"></span>Used in the trail · dashed = guessed` : nothing}</span>` : nothing}
         ${this.hops ? html`<span title=${this._hopNote()}>
-          <span class="dot" style="background:rgb(100,181,246)"></span>Direct hop
-          <span class="dot" style="background:rgb(255,167,38);margin-left:8px"></span>Guessed ·
+          <span class="dot" style="background:${this.travelStyle ? 'rgb(255,235,59)' : 'rgb(100,181,246)'}"></span>Direct hop
+          <span class="dot" style="background:${this.travelStyle ? 'rgb(255,245,157)' : 'rgb(255,167,38)'};margin-left:8px"></span>Guessed (dashed) ·
           ${this._hopsDrawn} shown${this.hopStats?.hops ? ` · ${Math.round((100 * this.hopStats.unplaced) / this.hopStats.hops)}% of hops couldn't be placed` : ''}</span>` : nothing}
       </div>
     `;
