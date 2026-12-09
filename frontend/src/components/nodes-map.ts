@@ -7,7 +7,7 @@ import {
   NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters, usePointTooltips,
   type HaMapElement,
 } from '../utils/ha-map';
-import { setHeatPalette, setMapLayers, setShowGuessedHops, type MapLayers } from '../utils/display-prefs';
+import { setHeatPalette, setMapLayers, setShowGuessedHops, setShowPulses, type MapLayers } from '../utils/display-prefs';
 import { homeIcon, layersIcon } from '../utils/icons';
 
 /** At most this many hops are drawn, the most used first. */
@@ -146,6 +146,8 @@ export class NodesMap extends LitElement {
   /** Which layers are on, for the layers panel (changes are saved as display preferences). */
   @property({ attribute: false }) layers: MapLayers = { nodes: true, hops: false, heat: false };
   @property({ type: Boolean }) guessed = true;
+  /** Replay: draw messages travelling (moving dot and trail). */
+  @property({ type: Boolean }) pulses = true;
   @state() private _layersOpen = false;
   @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
@@ -286,6 +288,7 @@ export class NodesMap extends LitElement {
       border: 1px solid var(--divider-color, #ddd); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); color: var(--primary-text-color); }
     .layers-panel h5 { margin: 2px 6px 4px; font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
     .layers-panel label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; cursor: pointer; }
+    .when-replay { margin-left: auto; font-size: 10.5px; color: var(--secondary-text-color); }
     .layers-panel label.sub { padding-left: 30px; font-size: 12px; }
     .palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 6px 6px 30px; }
     .palettes button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 4px 6px; border-radius: 6px;
@@ -343,7 +346,7 @@ export class NodesMap extends LitElement {
     }
     if (!this.replay && (first || ['hops', 'nodes', 'home', 'selected', 'replay'].some((k) => changed.has(k)))) this._drawHops(map);
     if (!this.replay && (first || ['heatRoutes', 'nodes', 'replay'].some((k) => changed.has(k)))) this._drawHeat(map);
-    if (changed.has('replay') || changed.has('replayHeat') || changed.has('replayHops') || changed.has('routes')) {
+    if (changed.has('replay') || changed.has('replayHeat') || changed.has('replayHops') || changed.has('pulses') || changed.has('routes')) {
       this._peak = null;
       if (!this.replay) this._setPulses([]);
       else if (this._replayT !== null) this.replayFrame(this._replayT, true);
@@ -529,7 +532,8 @@ export class NodesMap extends LitElement {
       // Same floor as the still heatmap, but faded in and out with the glow so nothing pops.
       this._setHeat(gl, [...glow].map(([id, g]) => [id, Math.min(1, g) * Math.max(0.3, Math.min(1, g / peak))]));
     } else this._setHeat(gl, null);
-    this._setPulses(pulsesAt(routesIn(this.routes, t - 0.35 * r.speed, t + 41 * 0.35 * r.speed, r.chats), t, r.speed, (id) => this._posById.get(id) ?? null));
+    if (!this.pulses) this._setPulses([]);
+    else this._setPulses(pulsesAt(routesIn(this.routes, t - 0.35 * r.speed, t + 41 * 0.35 * r.speed, r.chats), t, r.speed, (id) => this._posById.get(id) ?? null));
     const now = performance.now();
     if (force || now - this._lastHopsAt > 250) {
       this._lastHopsAt = now;
@@ -957,6 +961,8 @@ export class NodesMap extends LitElement {
       ${tick('hops', 'Direct hops', 'Lines between nodes heard passing messages straight to each other')}
       ${L.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
         <input type="checkbox" .checked=${this.guessed} @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>` : nothing}
+      <label title="In replay: each message moves hop by hop as a dot with a short yellow trail">
+        <input type="checkbox" .checked=${this.pulses} @change=${(e: Event) => setShowPulses((e.target as HTMLInputElement).checked)} />Travelling messages <span class="when-replay">replay</span></label>
       ${tick('heat', 'Heatmap', 'Where your heard messages were relayed')}
       ${L.heat ? html`<div class="palettes" role="radiogroup" aria-label="Heatmap colours">
         ${Object.entries(HEAT_PALETTES).map(([id, p]) => html`<button role="radio" aria-checked=${id === this.heatPalette}
@@ -1004,6 +1010,10 @@ export class NodesMap extends LitElement {
           ? 'Loading...'
           : this.hideNodes ? 'Nodes hidden'
           : `${this._shown} of ${this.nodes.length} nodes have a known position`}</span>
+        ${this.replay ? html`<span>
+          ${this.pulses ? html`<span class="dot" style="background:#ffeb3b"></span>Message travelling` : nothing}
+          ${this.replayHops ? html`<span class="dot" style="background:#e3f2fd;margin-left:8px"></span>Hop just used
+            <span class="dot" style="background:#64b5f6;margin-left:8px"></span>Used in the trail · dashed = guessed` : nothing}</span>` : nothing}
         ${this.hops ? html`<span title=${this._hopNote()}>
           <span class="dot" style="background:rgb(100,181,246)"></span>Direct hop
           <span class="dot" style="background:rgb(255,167,38);margin-left:8px"></span>Guessed ·

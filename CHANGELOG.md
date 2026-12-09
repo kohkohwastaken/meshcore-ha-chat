@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.19
+
+- **Fixed: the map coming back empty after switching tabs.** The Nodes page is rebuilt each time its tab opens, and it asked Home Assistant for routes and direct hops all over again, with requests from earlier visits still queued. On a busy mesh the map could stay without heat, hops or routes for many seconds. The last routes and hops are now kept between visits, so the map is drawn at once and refreshed quietly, and a request already on its way is shared instead of sent again.
+- **Choose how replay draws routes.** The layers panel has a new **Travelling messages** tick (each message moving hop by hop as a dot with a yellow trail) beside **Direct hops** (the hops used within the trail, white when just used, fading to blue). Use either or both. During replay the legend explains which is which.
+
 ## 0.4.18-beta.18
 
 - **Your companion on the Nodes map.** Your own radio is now pinned to the top of the node list beside the map, marked **You**, whatever the All/Added/Discovered, type and Heard filters (search still applies). It's drawn on the map as a ringed dot, in normal view and in replay, so routes visibly start or end at your radio. Clicking it shows its key and location, with a shortcut to the Companion tab.

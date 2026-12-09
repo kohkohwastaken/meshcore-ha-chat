@@ -167,6 +167,10 @@ export function mapLayers(): MapLayers {
 }
 export const setMapLayers = (l: MapLayers) =>
   write(MAP_LAYERS_KEY, (['nodes', 'hops', 'heat'] as const).filter((k) => l[k]).join(','));
+const PULSES_KEY = 'meshcore-map-pulses';
+/** Replay: draw each message travelling hop by hop (a moving dot with a short trail). On by default. */
+export const showPulses = () => read<string>(PULSES_KEY, ['1', '0'], '1') === '1';
+export const setShowPulses = (on: boolean) => write(PULSES_KEY, on ? '1' : '0');
 const HEAT_PALETTE_KEY = 'meshcore-map-heat-palette';
 export const HEAT_PALETTE_KEYS = ['classic', 'thermal', 'sunset', 'aurora', 'neon', 'ocean'] as const;
 export const heatPalette = () => read<string>(HEAT_PALETTE_KEY, HEAT_PALETTE_KEYS, 'classic');

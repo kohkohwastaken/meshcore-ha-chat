@@ -3,18 +3,19 @@ import { TYPE_COLORS } from '../utils/ha-map';
 import { UNVERIFIED_EVENT, loadUnverified, unverifiedSince, watchUnverified } from '../utils/unverified';
 import {
   DISPLAY_PREFS_EVENT, HEARD_OPTIONS, heardFromSecs, heardRecently, heardSince, heardWithin, mapLayers, setHeardSince, setHeardWithin,
-  setMapLayers, heatPalette, showGuessedHops, type HeardWithin, type MapLayers,
+  setMapLayers, heatPalette, showPulses, showGuessedHops, type HeardWithin, type MapLayers,
 } from '../utils/display-prefs';
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, Channel, HomeAssistant, PanelConfig } from '../types';
 import {
-  getContactsPaginated, getNodeCounts, clearStaleNodes, getDirectHops, getRouteEvents, getDeviceConfig,
+  getContactsPaginated, getNodeCounts, clearStaleNodes, getRouteEvents, getDeviceConfig,
 } from '../api';
 import { toRoutes, routesIn, relayCounts, type Route } from '../utils/replay';
 import '../components/replay-bar';
 import type { ReplaySettings } from '../components/replay-bar';
 import type { ReplayView } from '../components/nodes-map';
+import { FRESH_MS, keepRoutes, keptHops, keptRoutes, loadHops, loadRoutes } from '../utils/map-cache';
 import { keepMenusOnScreen } from '../utils/keep-on-screen';
 import { playIcon, stopIcon } from '../utils/icons';
 import type {
@@ -99,6 +100,7 @@ export class NodesPage extends LitElement {
     this._heard = heardWithin();
     this._layers = mapLayers();
     this._palette = heatPalette();
+    this._pulses = showPulses();
     this._guessed = showGuessedHops();
     this._refreshTrail();
     this.requestUpdate();
@@ -106,6 +108,7 @@ export class NodesPage extends LitElement {
   /** Which layers the map draws, and whether guessed hops count. */
   @state() private _layers: MapLayers = mapLayers();
   @state() private _palette = heatPalette();
+  @state() private _pulses = showPulses();
   @state() private _guessed = showGuessedHops();
   @state() private _hops: DirectHop[] | null = null;
   @state() private _hopStats: DirectHopStats | null = null;
@@ -121,10 +124,14 @@ export class NodesPage extends LitElement {
     if (key === this._hopsFrom) return;
     this._hopsFrom = key;
     const seq = ++this._hopsSeq;
-    const r = await getDirectHops(this.hass, key);
-    if (seq !== this._hopsSeq) return;
-    this._hops = r?.hops ?? [];
-    this._hopStats = r?.stats ?? null;
+    const entry = this.config?.entry_id ?? '';
+    // Draw what we had last visit straight away; refresh it if it's old.
+    const kept = keptHops(entry, key);
+    if (kept) { this._hops = kept.hops; this._hopStats = kept.stats; if (Date.now() - kept.at < FRESH_MS) return; }
+    const r = await loadHops(this.hass, entry, key);
+    if (seq !== this._hopsSeq || !r) return;
+    this._hops = r.hops;
+    this._hopStats = r.stats;
   }
 
   /** Hops to draw: seen at least twice, and certain ones only unless guesses are on. */
@@ -230,6 +237,7 @@ export class NodesPage extends LitElement {
     if (!fresh.length) return;
     this._routes = [...this._routes, ...fresh].sort((a, b) => a.t - b.t);
     this._routesLoadedAt = Date.now();
+    keepRoutes(this.config?.entry_id ?? '', this._routesSince, this._routes);
     this._refreshTrail();
   }
 
@@ -245,12 +253,20 @@ export class NodesPage extends LitElement {
    */
   private async _loadRoutes(force = false, since = this._routesWant()) {
     if (!this.hass) return;
+    const entry = this.config?.entry_id ?? '';
+    // Use what was loaded on an earlier visit at once, if it reaches back far enough.
+    const kept = keptRoutes(entry, since);
+    if (kept && kept.since < this._routesSince) {
+      this._routes = kept.routes;
+      this._routesSince = kept.since;
+      this._routesLoadedAt = kept.at;
+    }
     const covered = since >= this._routesSince;
-    if (!force && covered && Date.now() - this._routesLoadedAt < 60_000) return;
+    if (!force && covered && Date.now() - this._routesLoadedAt < FRESH_MS) return;
     const from = Math.min(since, covered ? this._routesSince : since);
     this._routesLoadedAt = Date.now();
-    const r = await getRouteEvents(this.hass, from);
-    if (r) { this._routes = toRoutes(r.events); this._routesSince = from; }
+    const r = await loadRoutes(this.hass, entry, from);
+    if (r && r.since <= this._routesSince + 1) { this._routes = r.routes; this._routesSince = r.since; }
   }
 
   /** How far back the map needs routes outside replay: the Heard period, or everything for "first found". */
@@ -1665,6 +1681,7 @@ export class NodesPage extends LitElement {
             selfKey=${String(this._self?.public_key ?? '').toLowerCase()}
             .layers=${this._layers}
             ?guessed=${this._guessed}
+            ?pulses=${this._pulses}
             .home=${this._home}
             ?loading=${this._mapLoading}
             .selected=${card}
