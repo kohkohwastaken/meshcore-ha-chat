@@ -13,6 +13,7 @@ also gives a hop to ``self``.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Iterable
 from datetime import datetime
@@ -107,7 +108,7 @@ def _resolve(path: list[str], sender: str | None, nodes: _Nodes) -> list[tuple[s
             if best[0] < GUESS_MAX_KM and second[0] > GUESS_RATIO * best[0] + GUESS_MARGIN_KM:
                 ids[i] = best[1]
                 guessed[i] = True
-    return list(zip(ids, guessed))
+    return list(zip(ids, guessed, strict=True))
 
 
 def direct_hops(messages: Iterable[dict], contacts: Iterable[dict], *, since: float = 0, now: float | None = None) -> dict:
@@ -150,7 +151,7 @@ def direct_hops(messages: Iterable[dict], contacts: Iterable[dict], *, since: fl
             for nid, g in resolved:
                 stats["hops"] += 1
                 stats["unplaced" if nid is None else "guessed" if g else "exact"] += 1
-            for (a, ga), (b, gb) in zip(chain, chain[1:]):
+            for (a, ga), (b, gb) in itertools.pairwise(chain):
                 if a and b:
                     add(a, b, ga or gb)
     return {"hops": sorted(hops.values(), key=lambda h: -h["count"]), "stats": stats}

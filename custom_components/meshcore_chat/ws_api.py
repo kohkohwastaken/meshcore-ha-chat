@@ -1815,6 +1815,9 @@ async def ws_set_channel(hass, connection, msg):
 
         # Call set_channel command
         result = await _parent_command(hass, connection, msg, coordinator, 'set_channel', channel_idx, name, channel_secret)
+        reason = _device_config_failure_reason(result)
+        if reason:
+            raise HomeAssistantError(f"Radio rejected the channel change: {reason}")
 
         # Persist the per-channel region scope alongside the device-side
         # save. The radio's channel slot has no scope field — scope is a
@@ -1879,6 +1882,9 @@ async def ws_remove_channel(hass, connection, msg):
         # SDK auto-derives it (passing "" causes ValueError — SDK expects
         # None or 16 raw bytes, not an empty string).
         result = await _parent_command(hass, connection, msg, coordinator, 'set_channel', channel_idx, '', None)
+        reason = _device_config_failure_reason(result)
+        if reason:
+            raise HomeAssistantError(f"Radio rejected the channel change: {reason}")
 
         # Drop the persisted region scope with the channel — a future
         # channel created in this slot starts unscoped.

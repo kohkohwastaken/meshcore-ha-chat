@@ -1578,6 +1578,25 @@ async def test_ws_set_channel_happy(
     assert conn.results[0][1] == {"success": True}
 
 
+@pytest.mark.parametrize("handler,extra", [
+    (ws_api.ws_set_channel, {"name": "myChan"}),
+    (ws_api.ws_remove_channel, {}),
+])
+async def test_ws_channel_change_rejected_by_radio(
+    hass: HomeAssistant, coordinator: MagicMock, handler, extra
+) -> None:
+    """A radio that answers ERROR must not be reported as saved."""
+    from meshcore.events import Event, EventType
+    coordinator.api.mesh_core.commands.set_channel = AsyncMock(
+        return_value=Event(EventType.ERROR, {"reason": "bad index"})
+    )
+    conn = _Connection()
+    await _call_ws(handler, hass, conn, {"id": 1, "channel_idx": 0, **extra})
+    assert not conn.results
+    assert conn.errors
+    coordinator.fetch_all_channel_info.assert_not_awaited()
+
+
 async def test_ws_set_channel_error_no_coordinator(
     hass: HomeAssistant,
 ) -> None:
