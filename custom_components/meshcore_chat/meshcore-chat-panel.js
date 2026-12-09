@@ -9167,6 +9167,7 @@ let e,t,i,a,o,n,r,s,l,c,d,u,p,h,m,g,v,f,b,y,_,x,w,k,$,C,A,E,F,D,B,S,M,z,R,T,L,O,
       ${0}
     </div>`),e=>e.stopPropagation(),t("nodes","Nodes",""),t("hops","Hops","The hops messages took between nodes"),e.hops?Xb(Am||(Am=rb`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
         <input type="checkbox" .checked=${0} @change=${0} />Include guessed hops</label>
+        <div class="sub-note">A route only names each repeater by a short ID, which several repeaters can share. When it does, the nearest one is assumed, so a guessed hop (drawn dashed) may be the wrong repeater.</div>
         <div class="sub-h" title="Outside replay both show the hops as lines, in that style's colour">Hop style</div>
         <label class="sub" title="Each hop used within the trail as a line: white when just used, fading to blue">
           <input type="radio" name="hop-style" .checked=${0} @change=${0} />Lines</label>
@@ -9184,9 +9185,9 @@ let e,t,i,a,o,n,r,s,l,c,d,u,p,h,m,g,v,f,b,y,_,x,w,k,$,C,A,E,F,D,B,S,M,z,R,T,L,O,
         ${0}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${0}>⤢</button>
+          ${0}
           <button class="layers ${0}" aria-label="Map shows" title="Map shows" aria-expanded=${0}
             @click=${0}>${0}</button>
-          ${0}
         </div>
         ${0}
       </div>
@@ -9199,7 +9200,7 @@ let e,t,i,a,o,n,r,s,l,c,d,u,p,h,m,g,v,f,b,y,_,x,w,k,$,C,A,E,F,D,B,S,M,z,R,T,L,O,
         ${0}
         ${0}
       </div>
-    `),this._onMoreInfo,e=>{this._layersOpen&&!e.composedPath().some(e=>{var t,i;return(null===(t=e.classList)||void 0===t?void 0:t.contains("layers-panel"))||(null===(i=e.classList)||void 0===i?void 0:i.contains("layers"))})&&(this._layersOpen=!1)},this._onMapMoved,this._onMapMoved,this._onMapMoved,this._renderBubble(),this._tip?Xb(Mm||(Mm=rb`<div class="hop-tip" style="left:${0}px;top:${0}px">${0}</div>`),this._tip.x+12,this._tip.y+12,this._tip.text):ey,()=>this._fit(),this._layersOpen?"on":"",this._layersOpen,()=>{this._layersOpen=!this._layersOpen},Q$,this.home?Xb(zm||(zm=rb`<button aria-label="Zoom to your companion" title="Zoom to your companion" @click=${0}>${0}</button>`),()=>this._zoomHome(),V$):ey,this._layersOpen?this._renderLayers():ey,$w[2],$w[1],$w[3],$w[4],this.loading?"Loading...":this.hideNodes?"Nodes hidden":`${this._shown} of ${this.nodes.length} nodes have a known position`,this.replay?Xb(Rm||(Rm=rb`<span>
+    `),this._onMoreInfo,e=>{this._layersOpen&&!e.composedPath().some(e=>{var t,i;return(null===(t=e.classList)||void 0===t?void 0:t.contains("layers-panel"))||(null===(i=e.classList)||void 0===i?void 0:i.contains("layers"))})&&(this._layersOpen=!1)},this._onMapMoved,this._onMapMoved,this._onMapMoved,this._renderBubble(),this._tip?Xb(Mm||(Mm=rb`<div class="hop-tip" style="left:${0}px;top:${0}px">${0}</div>`),this._tip.x+12,this._tip.y+12,this._tip.text):ey,()=>this._fit(),this.home?Xb(zm||(zm=rb`<button aria-label="Zoom to your companion" title="Zoom to your companion" @click=${0}>${0}</button>`),()=>this._zoomHome(),V$):ey,this._layersOpen?"on":"",this._layersOpen,()=>{this._layersOpen=!this._layersOpen},Q$,this._layersOpen?this._renderLayers():ey,$w[2],$w[1],$w[3],$w[4],this.loading?"Loading...":this.hideNodes?"Nodes hidden":`${this._shown} of ${this.nodes.length} nodes have a known position`,this.replay?Xb(Rm||(Rm=rb`<span>
           ${0}
           ${0}</span>`),this.pulses?Xb(Tm||(Tm=rb`<span class="dot" style="background:#ffeb3b"></span>Message travelling`)):ey,this.replayHops?Xb(Lm||(Lm=rb`<span class="dot" style="background:#e3f2fd;margin-left:8px"></span>Hop just used
             <span class="dot" style="background:#64b5f6;margin-left:8px"></span>Used in the trail · dashed = guessed`)):ey):ey,this.hops?Xb(Om||(Om=rb`<span title=${0}>
@@ -9326,6 +9327,7 @@ let e,t,i,a,o,n,r,s,l,c,d,u,p,h,m,g,v,f,b,y,_,x,w,k,$,C,A,E,F,D,B,S,M,z,R,T,L,O,
       border: 1px solid var(--divider-color, #ddd); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); color: var(--primary-text-color); }
     .layers-panel h5 { margin: 2px 6px 4px; font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
     .layers-panel label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; cursor: pointer; }
+    .sub-note { padding: 0 8px 4px 56px; font-size: 11px; line-height: 1.35; color: var(--secondary-text-color); }
     .sub-h { padding: 6px 6px 0 30px; font-size: 11.5px; color: var(--secondary-text-color); }
     .layers-panel label.sub { padding-left: 30px; font-size: 12px; }
     .palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 6px 6px 30px; }

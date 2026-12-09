@@ -305,6 +305,7 @@ export class NodesMap extends LitElement {
       border: 1px solid var(--divider-color, #ddd); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); color: var(--primary-text-color); }
     .layers-panel h5 { margin: 2px 6px 4px; font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
     .layers-panel label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; cursor: pointer; }
+    .sub-note { padding: 0 8px 4px 56px; font-size: 11px; line-height: 1.35; color: var(--secondary-text-color); }
     .sub-h { padding: 6px 6px 0 30px; font-size: 11.5px; color: var(--secondary-text-color); }
     .layers-panel label.sub { padding-left: 30px; font-size: 12px; }
     .palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 6px 6px 30px; }
@@ -983,6 +984,7 @@ export class NodesMap extends LitElement {
       ${tick('hops', 'Hops', 'The hops messages took between nodes')}
       ${L.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
         <input type="checkbox" .checked=${this.guessed} @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>
+        <div class="sub-note">A route only names each repeater by a short ID, which several repeaters can share. When it does, the nearest one is assumed, so a guessed hop (drawn dashed) may be the wrong repeater.</div>
         <div class="sub-h" title="Outside replay both show the hops as lines, in that style's colour">Hop style</div>
         <label class="sub" title="Each hop used within the trail as a line: white when just used, fading to blue">
           <input type="radio" name="hop-style" .checked=${!this.travelStyle} @change=${() => setShowPulses(false)} />Lines</label>
@@ -1020,9 +1022,9 @@ export class NodesMap extends LitElement {
         ${this._tip ? html`<div class="hop-tip" style="left:${this._tip.x + 12}px;top:${this._tip.y + 12}px">${this._tip.text}</div>` : nothing}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${() => this._fit()}>⤢</button>
+          ${this.home ? html`<button aria-label="Zoom to your companion" title="Zoom to your companion" @click=${() => this._zoomHome()}>${homeIcon}</button>` : nothing}
           <button class="layers ${this._layersOpen ? 'on' : ''}" aria-label="Map shows" title="Map shows" aria-expanded=${this._layersOpen}
             @click=${() => { this._layersOpen = !this._layersOpen; }}>${layersIcon}</button>
-          ${this.home ? html`<button aria-label="Zoom to your companion" title="Zoom to your companion" @click=${() => this._zoomHome()}>${homeIcon}</button>` : nothing}
         </div>
         ${this._layersOpen ? this._renderLayers() : nothing}
       </div>

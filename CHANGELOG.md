@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.26
+
+- **Guessed hops explained.** The layers panel now says what a guessed hop is: a route names each repeater only by a short ID, which several can share; when they do the nearest is assumed, so a guessed (dashed) hop may be the wrong repeater.
+- The map's **home** button now sits above the layers button.
+
 ## 0.4.18-beta.25
 
 - **Hop style outside replay.** With **Travelling messages** chosen, the hop lines on the still map are now yellow like the travelling messages (guessed ones paler and dashed), instead of always blue. The setting is now called **Hop style**, since it applies in and out of replay.
