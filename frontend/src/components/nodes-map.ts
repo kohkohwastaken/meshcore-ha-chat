@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Contact, HomeAssistant } from '../types';
 import type { DirectHop, DirectHopStats } from '../api';
-import { glowAt, pulsesAt, relayCounts, routesIn, type Route } from '../utils/replay';
+import { glowAt, peakRelays, pulsesAt, relayCounts, routesIn, type Route } from '../utils/replay';
 import {
   NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters, usePointTooltips,
   type HaMapElement,
@@ -42,7 +42,7 @@ export function heatColour(palette: string): unknown[] {
 }
 
 /** Replay settings the map draws with. */
-export interface ReplayView { trail: number; speed: number; chats: Set<string> | null }
+export interface ReplayView { trail: number; speed: number; chats: Set<string> | null; from?: number; to?: number }
 
 type GeoJSON = { type: 'FeatureCollection'; features: unknown[] };
 interface GlEvent { point: { x: number; y: number }; features?: Array<{ properties?: Record<string, unknown> }> }
@@ -438,9 +438,9 @@ export class NodesMap extends LitElement {
     if (!this.heatRoutes) { this._setHeat(gl, null); return; }
     const counts = relayCounts(this.heatRoutes);
     const max = Math.max(1, ...counts.values());
-    // Every relaying node counts at least 30%, busier ones more: where repeaters
-    // cluster and carry traffic glows, as in a classic heatmap.
-    this._setHeat(gl, [...counts].map(([id, n]) => [id, Math.max(0.3, n / max)] as [string, number]));
+    // In proportion to how many messages each node relayed, so a quiet repeater
+    // stays cool next to a busy one.
+    this._setHeat(gl, [...counts].map(([id, n]) => [id, n / max] as [string, number]));
   }
 
   private _setHeat(gl: GlMap, weights: Array<[string, number]> | null) {
@@ -482,19 +482,17 @@ export class NodesMap extends LitElement {
   }
 
   /** The busiest node in any trail-long stretch: a fixed scale so replay brightness doesn't jump. */
+  /** What counts as fully lit in replay: 60% of the busiest trail-long window in the range on screen. */
   private _replayPeak(): number {
     if (this._peak !== null) return this._peak;
     const r = this.replay;
     if (!r || !this.routes.length) return 1;
-    let best = 1;
-    const t0 = this.routes[0].t;
-    const t1 = this.routes[this.routes.length - 1].t;
-    for (let t = t0 + r.trail; t <= t1 + r.trail; t += r.trail / 2) {
-      for (const v of relayCounts(routesIn(this.routes, t - r.trail, t, r.chats)).values()) best = Math.max(best, v);
-    }
-    this._peak = best * 0.6;
+    const from = r.from ?? this.routes[0].t;
+    const to = r.to ?? this.routes[this.routes.length - 1].t;
+    this._peak = Math.max(1, peakRelays(this.routes, from, to, r.trail, r.chats) * 0.6);
     return this._peak;
   }
+
 
   /** Draw the replay at time t: heat glowing as pulses reach each repeater, pulses, and recent hops. */
   replayFrame(t: number, force = false) {

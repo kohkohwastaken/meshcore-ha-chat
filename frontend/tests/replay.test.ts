@@ -56,3 +56,23 @@ describe('replay date inputs', () => {
     expect(fromLocalInput('')).toBeNaN();
   });
 });
+
+import { peakRelays, relayCounts as rc, routesIn as rin, type Route as R2 } from '../src/utils/replay';
+describe('peakRelays', () => {
+  const mk = (t: number, ids: string[], chat = 'c'): R2 => ({ t, chat, sender: 's', senderId: null, chain: ids.map((id) => ({ id, guessed: false, relay: true })) } as unknown as R2);
+  it('matches a brute-force sweep and only looks inside the range', () => {
+    const rs: R2[] = [];
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 400; i++) rs.push(mk(Math.floor(rnd() * 100000), [['a', 'b', 'c', 'd'][Math.floor(rnd() * 4)], 'z'].slice(0, 1 + Math.floor(rnd() * 2))));
+    rs.sort((x, y) => x.t - y.t);
+    const trail = 3600;
+    let brute = 0;
+    for (const end of rs.map((r) => r.t)) for (const v of rc(rin(rs, end - trail + 1e-9, end)).values()) brute = Math.max(brute, v);
+    expect(peakRelays(rs, 0, 100000, trail)).toBe(brute);
+    // A burst outside the range doesn't count.
+    const burst = [...rs, ...Array.from({ length: 50 }, (_, i) => mk(200000 + i, ['q']))].sort((x, y) => x.t - y.t);
+    expect(peakRelays(burst, 0, 100000, trail)).toBe(brute);
+    expect(peakRelays(burst, 150000, 300000, trail)).toBe(50);
+  });
+});

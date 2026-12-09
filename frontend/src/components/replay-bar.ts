@@ -8,7 +8,8 @@ import { stopHaKeys } from '../utils/stop-ha-keys';
 export const SPEEDS: Array<[number, string]> = [[60, '1 min / sec'], [600, '10 min / sec'], [3600, '1 hour / sec'], [21600, '6 hours / sec']];
 export const TRAILS: Array<[number, string]> = [[900, 'Trail: 15 min'], [3600, 'Trail: 1 hour'], [21600, 'Trail: 6 hours'], [86400, 'Trail: 24 hours']];
 
-export interface ReplaySettings { trail: number; speed: number; chats: Set<string> | null }
+/** What replay shows: trail and speed, the chats ticked, and the timeline's range (epoch seconds). */
+export interface ReplaySettings { trail: number; speed: number; chats: Set<string> | null; from: number; to: number }
 
 /**
  * The replay timeline under the Nodes map: activity bars, play/pause,
@@ -90,6 +91,7 @@ export class ReplayBar extends LitElement {
     if (k === 'custom') this._setLive(false);
     this._setT(this._t);
     this._emitRange();
+    this._emitSettings();
   }
 
   private _setDates(from: number, to: number) {
@@ -98,6 +100,7 @@ export class ReplayBar extends LitElement {
     this._to = Math.max(to, from + 60);
     this._setT(this._t);
     this._emitRange();
+    this._emitSettings();
   }
 
   connectedCallback(): void {
@@ -132,7 +135,7 @@ export class ReplayBar extends LitElement {
   private _setLive(on: boolean) {
     if (on === this._live) return;
     // Live follows now, so a custom range that ends in the past gives way to the last day.
-    if (on && this._range === 'custom') { this._range = '24h'; try { localStorage.setItem(RANGE_KEY, '24h'); } catch { /* */ } this._emitRange(); }
+    if (on && this._range === 'custom') { this._range = '24h'; try { localStorage.setItem(RANGE_KEY, '24h'); } catch { /* */ } this._emitRange(); this._emitSettings(); }
     this._live = on;
     clearInterval(this._liveTimer);
     if (on) {
@@ -155,7 +158,7 @@ export class ReplayBar extends LitElement {
   }
 
   private _emitSettings() {
-    const detail: ReplaySettings = { trail: this._trail, speed: this._speed, chats: this._chats };
+    const detail: ReplaySettings = { trail: this._trail, speed: this._speed, chats: this._chats, from: this._t0, to: this._t1 };
     this.dispatchEvent(new CustomEvent('replay-settings', { detail }));
     this.dispatchEvent(new CustomEvent('replay-time', { detail: { t: this._t } }));
   }

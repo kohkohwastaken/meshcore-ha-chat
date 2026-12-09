@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.15
+
+- **Still heatmap in true proportion.** Each repeater's heat now follows how many messages it relayed in the Heard period. Before, every repeater that relayed anything showed at least 30%, so a repeater with one message looked almost as warm as a busy one.
+- **Replay brightness follows the range on screen.** What counts as "fully lit" is now worked out from the timeline's chosen range (and ticked chats), not from everything loaded, so a quiet day isn't dimmed by a busy month loaded earlier. It's also worked out in one pass, so opening replay over a long range no longer stalls the page.
+
 ## 0.4.18-beta.14
 
 - **Replay reaches all your history.** The 20,000-message limit on replay is gone. Replay now loads just the chosen range (a year of messages for Last year, all of them for Everything stored) and fetches further back only when you pick a longer range. The heatmap loads only its Heard period.

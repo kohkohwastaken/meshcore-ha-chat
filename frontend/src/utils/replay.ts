@@ -94,3 +94,28 @@ export function pulsesAt(routes: Route[], t: number, speed: number, pos: (id: st
   }
   return out;
 }
+
+/**
+ * The most relays any one node made within any `trail`-long window between
+ * `from` and `to`: what a fully lit node means in replay. One pass with a
+ * sliding window over the (time-sorted) routes.
+ */
+export function peakRelays(routes: Route[], from: number, to: number, trail: number, chats: Set<string> | null = null): number {
+  const rs = routesIn(routes, from, to, chats);
+  const live = new Map<string, number>();
+  let best = 0;
+  let lo = 0;
+  for (const r of rs) {
+    while (lo < rs.length && rs[lo].t <= r.t - trail) {
+      for (const h of rs[lo].chain) if (h?.relay) live.set(h.id, (live.get(h.id) ?? 1) - 1);
+      lo++;
+    }
+    for (const h of r.chain) {
+      if (!h?.relay) continue;
+      const n = (live.get(h.id) ?? 0) + 1;
+      live.set(h.id, n);
+      if (n > best) best = n;
+    }
+  }
+  return best;
+}
