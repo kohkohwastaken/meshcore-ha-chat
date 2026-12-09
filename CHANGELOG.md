@@ -2,6 +2,18 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18
+
+General release of 0.4.18-beta.1 to beta.29.
+
+- **Replay on the Nodes map.** Play back your stored messages' routes over the last day, week, month, year, everything stored, or dates you choose. Hops show as lines or as **travelling messages** moving hop by hop and leaving fading trails; repeaters glow on the heatmap as they're reached; the messages in the trail are listed beside the map (hover one to see its route). **Live** follows new messages as they're heard, playing each journey as it arrives. Replay has its own settings (range, speed, trail, chats) in the toolbar and a full-width timeline under the map, and uses every node with a location whatever the filters.
+- **Heatmap** of where your messages were relayed, in six colour schemes, true to scale at any zoom.
+- **A faster, simpler map.** Nodes are coloured dots (tap for the name, › for details); hovering a node in the list rings it on the map. New map buttons: **home** zooms to your companion, and **layers** chooses nodes, hops (with an explanation of guessed hops) and the heatmap. **Your companion** is pinned at the top of the list and ringed on the map. Search sits at the top of the list; sort by last heard, name, key or how much each node relayed.
+- **Phones:** filters fold behind a Filters button, replay fits on screen, and dropdowns stay on screen.
+- **Custom firmware:** point your companion or a repeater at the GitHub repo of a forked build to compare its version against that repo's releases instead of the official ones.
+- **Repeater health reads correctly.** The value Home Assistant calls "Full Events" is three flags, not a count; a busy channel no longer shows as a fault, and each flag is named under **Flags since restart**. The **command log** only flags changes that may not have applied, not unanswered reads or anything a retry fixed.
+- **Fixed:** the map coming back empty after switching tabs, dots not appearing until Nodes was toggled, and the guessed-hops setting being ignored in replay.
+
 ## 0.4.18-beta.29
 
 - **Live: the whole route shows at once.** When a message comes in during Live, its full route appears straight away as a faint line, with the dot travelling along it, rather than the line only completing once the dot arrived. Live hops are also quicker (0.5 seconds each).
