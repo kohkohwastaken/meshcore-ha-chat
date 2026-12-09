@@ -57,8 +57,6 @@ export class ReplayBar extends LitElement {
   private _started = false;
 
   /** How much the timeline covers: a span back from now, everything stored, or chosen dates. */
-  /** Only the newest routes were loaded, so the timeline can't reach further back than the first one. */
-  @property({ type: Boolean }) capped = false;
   @state() private _range: RangeKey = storedRange();
   @state() private _from = Date.now() / 1000 - 7 * 86400;
   @state() private _to = Date.now() / 1000;
@@ -74,6 +72,13 @@ export class ReplayBar extends LitElement {
     return Math.max(this.routes[this.routes.length - 1]?.t ?? 0, Date.now() / 1000);
   }
 
+  /** Ask the page for routes from the range's start (it fetches only what it doesn't have). */
+  private _emitRange() {
+    const span = RANGES.find(([k]) => k === this._range)?.[2];
+    const since = this._range === 'custom' ? this._from : span ? Math.floor(Date.now() / 1000 - span) : 0;
+    this.dispatchEvent(new CustomEvent('replay-range', { detail: { since: Math.max(0, since) } }));
+  }
+
   private _setRange(k: RangeKey) {
     if (k === 'custom' && this._range !== 'custom') {
       // Start the custom dates from what's on screen now.
@@ -84,6 +89,7 @@ export class ReplayBar extends LitElement {
     try { localStorage.setItem(RANGE_KEY, k); } catch { /* storage unavailable */ }
     if (k === 'custom') this._setLive(false);
     this._setT(this._t);
+    this._emitRange();
   }
 
   private _setDates(from: number, to: number) {
@@ -91,10 +97,12 @@ export class ReplayBar extends LitElement {
     this._from = Math.min(from, to - 60);
     this._to = Math.max(to, from + 60);
     this._setT(this._t);
+    this._emitRange();
   }
 
   connectedCallback(): void {
     super.connectedCallback();
+    queueMicrotask(() => this._emitRange());
     document.addEventListener('click', this._closeChats);
   }
 
@@ -124,7 +132,7 @@ export class ReplayBar extends LitElement {
   private _setLive(on: boolean) {
     if (on === this._live) return;
     // Live follows now, so a custom range that ends in the past gives way to the last day.
-    if (on && this._range === 'custom') { this._range = '24h'; try { localStorage.setItem(RANGE_KEY, '24h'); } catch { /* */ } }
+    if (on && this._range === 'custom') { this._range = '24h'; try { localStorage.setItem(RANGE_KEY, '24h'); } catch { /* */ } this._emitRange(); }
     this._live = on;
     clearInterval(this._liveTimer);
     if (on) {
@@ -228,7 +236,6 @@ export class ReplayBar extends LitElement {
     .tl { position: relative; flex: 1; min-width: 180px; height: 40px; }
     canvas { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 26px; }
     input[type='range'] { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; }
-    .cap { font-size: 11.5px; color: var(--warning-color, #ff9800); }
     .dates { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--secondary-text-color); flex-wrap: wrap; }
     .dates input { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
       color: var(--primary-text-color); font: inherit; font-size: 12.5px; color-scheme: light dark; }
@@ -257,7 +264,6 @@ export class ReplayBar extends LitElement {
   `;
 
   render() {
-    if (!this.routes.length) return html`<div class="bar"><span class="empty">No routes stored yet to replay.</span></div>`;
     const list = this._chatList();
     const n = this._chats ? list.filter(([c]) => this._chats!.has(c)).length : list.length;
     const name = (id: string) => this.chatNames.get(id) ?? id.split('.').pop() ?? id;
@@ -271,6 +277,7 @@ export class ReplayBar extends LitElement {
       <button class="round" title="Forward 1 hour" aria-label="Forward 1 hour" @click=${() => this._seek(this._t + 3600)}>${forwardIcon}</button>
       <span class="when">${when.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}
         ${when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+      ${this.routes.length ? nothing : html`<span class="empty">No routes in this range yet.</span>`}
       <div class="tl"><canvas></canvas>
         <input type="range" min="0" max="1000" aria-label="Replay time" .value=${String(Math.round(((this._t - this._t0) / span) * 1000))}
           @input=${(e: Event) => { this._stop(); this._seek(this._t0 + (span * Number((e.target as HTMLInputElement).value)) / 1000); }} /></div>
@@ -283,9 +290,7 @@ export class ReplayBar extends LitElement {
         <span>to</span>
         <input type="datetime-local" aria-label="To" .value=${toLocalInput(this._to)}
           @change=${(e: Event) => this._setDates(this._from, fromLocalInput((e.target as HTMLInputElement).value))} /></span>` : nothing}
-      ${this.capped && this._range !== 'all' && this._t0 - 3600 < (this.routes[0]?.t ?? 0) || (this.capped && this._range === 'all') ? html`<span class="cap"
-        title="Replay loads the newest ${this.routes.length.toLocaleString()} messages with routes. Older ones are still stored, just not replayed.">Only back to
-        ${new Date((this.routes[0]?.t ?? 0) * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>` : nothing}
+
       <select aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
         ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
       <select aria-label="How long hops stay lit" @change=${(e: Event) => { this._trail = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>

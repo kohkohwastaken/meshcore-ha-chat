@@ -252,16 +252,27 @@ export class NodesPage extends LitElement {
     this._trail = routesIn(this._shownRoutes(), t - this._replay.trail, t, this._replay.chats).slice(-80).reverse();
   }
 
-  private async _loadRoutes(force = false) {
+  /**
+   * Load routes heard from `since` on (epoch seconds; 0 = everything stored).
+   * What's loaded already covers any later start, so a narrower request reuses it.
+   */
+  private async _loadRoutes(force = false, since = this._routesWant()) {
     if (!this.hass) return;
-    if (!force && Date.now() - this._routesLoadedAt < 60_000) return;
+    const covered = since >= this._routesSince;
+    if (!force && covered && Date.now() - this._routesLoadedAt < 60_000) return;
+    const from = Math.min(since, covered ? this._routesSince : since);
     this._routesLoadedAt = Date.now();
-    const r = await getRouteEvents(this.hass);
-    if (r) { this._routes = toRoutes(r.events); this._routesCapped = !!r.truncated; }
+    const r = await getRouteEvents(this.hass, from);
+    if (r) { this._routes = toRoutes(r.events); this._routesSince = from; }
   }
 
-  /** The server sent only the newest routes; older ones exist but weren't loaded. */
-  @state() private _routesCapped = false;
+  /** How far back the map needs routes outside replay: the Heard period, or everything for "first found". */
+  private _routesWant(): number {
+    return this._sortBy === 'found' ? 0 : heardFromSecs(this._heard);
+  }
+
+  /** Routes are loaded from this time on (epoch seconds; 0 = everything). */
+  private _routesSince = Infinity;
 
   private _shownMemo: { routes: Route[]; guessed: boolean; out: Route[] } | null = null;
   /** Routes as drawn: with "Include guessed hops" off, guessed hops become gaps. */
@@ -309,7 +320,6 @@ export class NodesPage extends LitElement {
   private _toggleReplay() {
     this._replayOn = !this._replayOn;
     if (this._replayOn) {
-      void this._loadRoutes(true);
       this._startReplayTimer();
       if (!this._layers.hops && !this._layers.heat) setMapLayers({ ...this._layers, heat: true });
     } else {
@@ -1611,7 +1621,8 @@ export class NodesPage extends LitElement {
           ${card ? this._renderMapCard(card) : nothing}
         </div>
       </div>
-      ${this._replayOn ? html`<meshcore-replay-bar class="replay" .routes=${this._routes} ?capped=${this._routesCapped} .chatNames=${this._chatNames()}
+      ${this._replayOn ? html`<meshcore-replay-bar class="replay" .routes=${this._routes}
+        @replay-range=${(e: CustomEvent<{ since: number }>) => void this._loadRoutes(false, e.detail.since)} .chatNames=${this._chatNames()}
         @replay-settings=${(e: CustomEvent<ReplaySettings>) => { this._replay = { ...e.detail }; }}
         @replay-time=${(e: CustomEvent<{ t: number }>) => this._onReplayTime(e.detail.t)}
         @replay-live=${(e: CustomEvent<{ live: boolean }>) => { this._replayLive = e.detail.live; this._refreshTrail(); }}></meshcore-replay-bar>` : nothing}

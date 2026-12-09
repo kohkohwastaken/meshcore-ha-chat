@@ -5077,6 +5077,7 @@ async def ws_storage_clear_chat(hass: HomeAssistant, connection: websocket_api.A
     {
         vol.Required("type"): "meshcore_chat/route_events",
         vol.Optional("since", default=0): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Optional("until"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0))),
         vol.Optional("entry_id"): str,
     }
 )
@@ -5090,14 +5091,14 @@ async def ws_route_events(hass: HomeAssistant, connection: websocket_api.ActiveC
     if store is None or contacts is None:
         connection.send_error(msg["id"], "not_found", "No MeshCore Chat data found")
         return
-    by_chat = {eid: await store.load_all(eid) for eid in list(store.get_message_index().keys())}
+    by_chat = {eid: await store.load_since(eid, msg["since"]) for eid in list(store.get_message_index().keys())}
     self_pos = None
     coordinator = _get_coordinator(hass, msg.get("entry_id"))
     info = (getattr(getattr(coordinator, "api", None), "self_info", None) or {}) if coordinator else {}
     lat, lon = info.get("adv_lat"), info.get("adv_lon")
     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and (lat or lon):
         self_pos = (float(lat), float(lon))
-    connection.send_result(msg["id"], route_events(by_chat, contacts, since=msg["since"], self_pos=self_pos))
+    connection.send_result(msg["id"], route_events(by_chat, contacts, since=msg["since"], until=msg.get("until"), self_pos=self_pos))
 
 
 def _firmware_sources(hass: HomeAssistant):

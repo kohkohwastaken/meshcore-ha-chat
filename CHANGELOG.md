@@ -2,10 +2,15 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.14
+
+- **Replay reaches all your history.** The 20,000-message limit on replay is gone. Replay now loads just the chosen range (a year of messages for Last year, all of them for Everything stored) and fetches further back only when you pick a longer range. The heatmap loads only its Heard period.
+- The database now reads only messages in the requested time window, so the live update every 15 seconds stays light.
+- The replay bar stays usable when the chosen range has no messages, so you can pick a longer one.
+
 ## 0.4.18-beta.13
 
 - **Replay time range.** Choose what the timeline covers: the last 24 hours, 7 days, 30 days or year, everything stored, or **Choose dates…** for a start and end date and time. The bars, scrubber and playback all follow the range, and the choice is remembered (custom dates aside). Live switches a custom range back to the last day.
-- Replay loads the newest 20,000 messages with routes. When a range reaches back further than that, the bar says how far back it actually goes.
 
 ## 0.4.18-beta.12
 

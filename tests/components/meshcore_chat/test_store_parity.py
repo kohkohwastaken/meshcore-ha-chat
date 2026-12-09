@@ -217,3 +217,15 @@ async def test_upgrade_copies_json_chats_in_once(hass, entry):
     await again.async_unload()
     for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
         p.unlink(missing_ok=True)
+
+
+async def test_load_since_includes_everything_from_then(store):
+    from datetime import datetime
+
+    for i in (1, 2, 3):
+        await store.store_message(CH, msg(i, minutes=i * 60 * 24 * 3))  # 3, 6 and 9 days in
+    since = datetime.fromisoformat(ts(5 * 60 * 24)).timestamp()  # day 5
+    got = ids(await store.load_since(CH, since))
+    # Never misses one; the database may return a day early, which callers filter.
+    assert {"m2", "m3"} <= set(got) and set(got) <= {"m1", "m2", "m3"}
+    assert ids(await store.load_since(CH, 0)) == ["m1", "m2", "m3"]

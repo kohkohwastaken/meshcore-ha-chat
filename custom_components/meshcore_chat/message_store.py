@@ -264,6 +264,10 @@ class MessageStore:
             self._schedule_eviction()
             return messages
 
+    async def load_since(self, entity_id: str, since: float) -> list[dict]:
+        """Messages from ``since`` on (this store has no index, so it reads them all)."""
+        return await self.load_all(entity_id)
+
     async def load_all(self, entity_id: str) -> list[dict]:
         """Every stored message of a chat, oldest first (read-only use)."""
         return list(await self._load_for_search(entity_id))

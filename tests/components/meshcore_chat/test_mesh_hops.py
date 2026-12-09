@@ -84,6 +84,9 @@ def test_route_events_in_time_order_with_unplaced_hops():
     assert second[4][0] == ["aa1100000000", False] and second[4][1] is None  # bb is ambiguous here
     assert r["truncated"] is False
     assert route_events(chats, [A], since=4_000_000_000, now=NOW)["events"] == []
+    # No cap, and an end time leaves later messages out.
+    assert len(route_events(chats, [A], now=NOW)["events"]) == 3
+    assert [e[2] for e in route_events(chats, [A], now=NOW, until=first[0] + 1)["events"]] == [first[2]]
 
 
 def test_route_events_own_message_first_hop_guessed_from_our_position():

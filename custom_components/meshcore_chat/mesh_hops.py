@@ -157,7 +157,7 @@ def direct_hops(messages: Iterable[dict], contacts: Iterable[dict], *, since: fl
 
 
 def route_events(messages_by_chat: dict[str, Iterable[dict]], contacts: Iterable[dict], *, since: float = 0,
-                 now: float | None = None, limit: int = 20000,
+                 now: float | None = None, until: float | None = None,
                  self_pos: tuple[float, float] | None = None) -> dict:
     """Every heard route with its time, chat and sender, hops resolved to nodes.
 
@@ -173,7 +173,7 @@ def route_events(messages_by_chat: dict[str, Iterable[dict]], contacts: Iterable
     for chat, messages in messages_by_chat.items():
         for m in messages:
             t = _ts(m.get("timestamp"))
-            if t is None or t < since:
+            if t is None or t < since or (until is not None and t > until):
                 continue
             # Our own messages: the echoes we heard back trace their way out from our radio.
             mine = bool(m.get("outgoing"))
@@ -193,4 +193,4 @@ def route_events(messages_by_chat: dict[str, Iterable[dict]], contacts: Iterable
                 hops = [[nid, g] if nid else None for nid, g in _resolve(path, sender, nodes)]
                 events.append([round(t, 1), chat, sender_name, sender, hops])
     events.sort(key=lambda ev: ev[0])
-    return {"events": events[-limit:], "truncated": len(events) > limit}
+    return {"events": events, "truncated": False}

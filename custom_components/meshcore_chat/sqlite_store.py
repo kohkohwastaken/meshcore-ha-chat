@@ -220,6 +220,19 @@ class SqliteMessageStore(MessageStore):
             "SELECT data FROM messages WHERE entity_id=? ORDER BY ts, seq", (entity_id,)
         ).fetchall()))
 
+    async def load_since(self, entity_id: str, since: float) -> list[dict]:
+        """Messages from about ``since`` (epoch seconds) on; callers filter exactly.
+
+        Timestamps are stored as ISO text, so the cut is made a day early to allow
+        for any stored with another UTC offset.
+        """
+        if since <= 0:
+            return await self.load_all(entity_id)
+        cut = datetime.fromtimestamp(since - 86400, timezone.utc).isoformat()
+        return await self._run(lambda db: self._decode(db.execute(
+            "SELECT data FROM messages WHERE entity_id=? AND ts >= ? ORDER BY ts, seq", (entity_id, cut)
+        ).fetchall()))
+
     async def _ensure_loaded(self, entity_id: str) -> list[dict]:  # compatibility
         return await self.load_all(entity_id)
 
