@@ -16,6 +16,28 @@ export interface ReplaySettings { trail: number; speed: number; chats: Set<strin
  * `replay-time` every frame while playing (and on any jump) and
  * `replay-settings` when speed, trail or chats change.
  */
+type RangeKey = '24h' | '7d' | '30d' | '1y' | 'all' | 'custom';
+const RANGES: [RangeKey, string, number?][] = [
+  ['24h', 'Last 24 hours', 86400], ['7d', 'Last 7 days', 7 * 86400], ['30d', 'Last 30 days', 30 * 86400],
+  ['1y', 'Last year', 365 * 86400], ['all', 'Everything stored'], ['custom', 'Choose dates…'],
+];
+const RANGE_KEY = 'meshcore-replay-range';
+function storedRange(): RangeKey {
+  try {
+    const v = localStorage.getItem(RANGE_KEY) as RangeKey | null;
+    // Custom dates aren't kept between visits, so start from the last week instead.
+    if (v && v !== 'custom' && RANGES.some(([k]) => k === v)) return v;
+  } catch { /* storage unavailable */ }
+  return '7d';
+}
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Seconds → the local "YYYY-MM-DDTHH:MM" a datetime-local input shows. */
+export function toLocalInput(t: number): string {
+  const d = new Date(t * 1000);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+export const fromLocalInput = (v: string): number => (v ? new Date(v).getTime() / 1000 : NaN);
+
 @customElement('meshcore-replay-bar')
 export class ReplayBar extends LitElement {
   @property({ attribute: false }) routes: Route[] = [];
@@ -34,8 +56,42 @@ export class ReplayBar extends LitElement {
   private _last = 0;
   private _started = false;
 
-  private get _t0() { return this.routes[0]?.t ?? Date.now() / 1000; }
-  private get _t1() { return Math.max(this.routes[this.routes.length - 1]?.t ?? 0, Date.now() / 1000); }
+  /** How much the timeline covers: a span back from now, everything stored, or chosen dates. */
+  /** Only the newest routes were loaded, so the timeline can't reach further back than the first one. */
+  @property({ type: Boolean }) capped = false;
+  @state() private _range: RangeKey = storedRange();
+  @state() private _from = Date.now() / 1000 - 7 * 86400;
+  @state() private _to = Date.now() / 1000;
+
+  private get _t0() {
+    if (this._range === 'custom') return this._from;
+    const first = this.routes[0]?.t ?? Date.now() / 1000;
+    const span = RANGES.find(([k]) => k === this._range)?.[2];
+    return span ? Math.max(first, Date.now() / 1000 - span) : first;
+  }
+  private get _t1() {
+    if (this._range === 'custom') return this._to;
+    return Math.max(this.routes[this.routes.length - 1]?.t ?? 0, Date.now() / 1000);
+  }
+
+  private _setRange(k: RangeKey) {
+    if (k === 'custom' && this._range !== 'custom') {
+      // Start the custom dates from what's on screen now.
+      this._from = this._t0;
+      this._to = this._t1;
+    }
+    this._range = k;
+    try { localStorage.setItem(RANGE_KEY, k); } catch { /* storage unavailable */ }
+    if (k === 'custom') this._setLive(false);
+    this._setT(this._t);
+  }
+
+  private _setDates(from: number, to: number) {
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return;
+    this._from = Math.min(from, to - 60);
+    this._to = Math.max(to, from + 60);
+    this._setT(this._t);
+  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -67,6 +123,8 @@ export class ReplayBar extends LitElement {
 
   private _setLive(on: boolean) {
     if (on === this._live) return;
+    // Live follows now, so a custom range that ends in the past gives way to the last day.
+    if (on && this._range === 'custom') { this._range = '24h'; try { localStorage.setItem(RANGE_KEY, '24h'); } catch { /* */ } }
     this._live = on;
     clearInterval(this._liveTimer);
     if (on) {
@@ -129,7 +187,8 @@ export class ReplayBar extends LitElement {
     if (!ctx || !w) return;
     const span = Math.max(1, this._t1 - this._t0);
     const bins = new Array(200).fill(0);
-    for (const r of this._visible()) bins[Math.min(199, Math.floor(((r.t - this._t0) / span) * 200))]++;
+    const t0 = this._t0, t1 = this._t1;
+    for (const r of this._visible()) if (r.t >= t0 && r.t <= t1) bins[Math.min(199, Math.floor(((r.t - t0) / span) * 200))]++;
     const max = Math.max(1, ...bins);
     ctx.fillStyle = 'rgba(127, 127, 127, 0.45)';
     bins.forEach((v, i) => {
@@ -169,6 +228,10 @@ export class ReplayBar extends LitElement {
     .tl { position: relative; flex: 1; min-width: 180px; height: 40px; }
     canvas { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 26px; }
     input[type='range'] { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; }
+    .cap { font-size: 11.5px; color: var(--warning-color, #ff9800); }
+    .dates { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--secondary-text-color); flex-wrap: wrap; }
+    .dates input { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
+      color: var(--primary-text-color); font: inherit; font-size: 12.5px; color-scheme: light dark; }
     select, .btn { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
       color: var(--primary-text-color); font: inherit; font-size: 12.5px; cursor: pointer; }
     .btn.on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
@@ -211,6 +274,18 @@ export class ReplayBar extends LitElement {
       <div class="tl"><canvas></canvas>
         <input type="range" min="0" max="1000" aria-label="Replay time" .value=${String(Math.round(((this._t - this._t0) / span) * 1000))}
           @input=${(e: Event) => { this._stop(); this._seek(this._t0 + (span * Number((e.target as HTMLInputElement).value)) / 1000); }} /></div>
+      <select aria-label="Timeline covers" title="How much the timeline covers"
+        @change=${(e: Event) => this._setRange((e.target as HTMLSelectElement).value as RangeKey)}>
+        ${RANGES.map(([k, l]) => html`<option value=${k} ?selected=${k === this._range}>${l}</option>`)}</select>
+      ${this._range === 'custom' ? html`<span class="dates">
+        <input type="datetime-local" aria-label="From" .value=${toLocalInput(this._from)}
+          @change=${(e: Event) => this._setDates(fromLocalInput((e.target as HTMLInputElement).value), this._to)} />
+        <span>to</span>
+        <input type="datetime-local" aria-label="To" .value=${toLocalInput(this._to)}
+          @change=${(e: Event) => this._setDates(this._from, fromLocalInput((e.target as HTMLInputElement).value))} /></span>` : nothing}
+      ${this.capped && this._range !== 'all' && this._t0 - 3600 < (this.routes[0]?.t ?? 0) || (this.capped && this._range === 'all') ? html`<span class="cap"
+        title="Replay loads the newest ${this.routes.length.toLocaleString()} messages with routes. Older ones are still stored, just not replayed.">Only back to
+        ${new Date((this.routes[0]?.t ?? 0) * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>` : nothing}
       <select aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
         ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
       <select aria-label="How long hops stay lit" @change=${(e: Event) => { this._trail = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>

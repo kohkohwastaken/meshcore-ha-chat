@@ -2,6 +2,11 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.13
+
+- **Replay time range.** Choose what the timeline covers: the last 24 hours, 7 days, 30 days or year, everything stored, or **Choose dates…** for a start and end date and time. The bars, scrubber and playback all follow the range, and the choice is remembered (custom dates aside). Live switches a custom range back to the last day.
+- Replay loads the newest 20,000 messages with routes. When a range reaches back further than that, the bar says how far back it actually goes.
+
 ## 0.4.18-beta.12
 
 - **Fixed:** on a phone, the Nodes page's **…** menu (and other dropdowns) could open partly off the left of the screen. Dropdowns on the Nodes and Chat pages and the replay Chats menu now nudge themselves back onto the screen.

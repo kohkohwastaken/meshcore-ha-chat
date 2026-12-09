@@ -257,8 +257,11 @@ export class NodesPage extends LitElement {
     if (!force && Date.now() - this._routesLoadedAt < 60_000) return;
     this._routesLoadedAt = Date.now();
     const r = await getRouteEvents(this.hass);
-    if (r) this._routes = toRoutes(r.events);
+    if (r) { this._routes = toRoutes(r.events); this._routesCapped = !!r.truncated; }
   }
+
+  /** The server sent only the newest routes; older ones exist but weren't loaded. */
+  @state() private _routesCapped = false;
 
   private _shownMemo: { routes: Route[]; guessed: boolean; out: Route[] } | null = null;
   /** Routes as drawn: with "Include guessed hops" off, guessed hops become gaps. */
@@ -1608,7 +1611,7 @@ export class NodesPage extends LitElement {
           ${card ? this._renderMapCard(card) : nothing}
         </div>
       </div>
-      ${this._replayOn ? html`<meshcore-replay-bar class="replay" .routes=${this._routes} .chatNames=${this._chatNames()}
+      ${this._replayOn ? html`<meshcore-replay-bar class="replay" .routes=${this._routes} ?capped=${this._routesCapped} .chatNames=${this._chatNames()}
         @replay-settings=${(e: CustomEvent<ReplaySettings>) => { this._replay = { ...e.detail }; }}
         @replay-time=${(e: CustomEvent<{ t: number }>) => this._onReplayTime(e.detail.t)}
         @replay-live=${(e: CustomEvent<{ live: boolean }>) => { this._replayLive = e.detail.live; this._refreshTrail(); }}></meshcore-replay-bar>` : nothing}

@@ -46,3 +46,13 @@ describe('replay helpers', () => {
     expect(glowAt([R[0]], 100 + 0.4 * speed, 3600 * 24, speed, placed).get('r2')).toBeGreaterThan(0.95);
   });
 });
+
+import { fromLocalInput, toLocalInput } from '../src/components/replay-bar';
+describe('replay date inputs', () => {
+  it('round-trips a time through the datetime-local format to the minute', () => {
+    const t = Math.floor(Date.UTC(2026, 11, 8, 13, 37) / 1000);
+    expect(fromLocalInput(toLocalInput(t))).toBe(t);
+    expect(toLocalInput(t)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(fromLocalInput('')).toBeNaN();
+  });
+});
