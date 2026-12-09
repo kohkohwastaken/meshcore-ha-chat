@@ -7,6 +7,8 @@ import {
   NO_MAP_NOTE, TYPE_COLORS, boundsOf, colourMarkers, contactEntityIndex, loadHaMap, useCountClusters, usePointTooltips,
   type HaMapElement,
 } from '../utils/ha-map';
+import { setHeatPalette, setMapLayers, setShowGuessedHops, type MapLayers } from '../utils/display-prefs';
+import { homeIcon, layersIcon } from '../utils/icons';
 
 /** At most this many hops are drawn, the most used first. */
 const MAX_HOPS = 600;
@@ -139,6 +141,10 @@ export class NodesMap extends LitElement {
   @property({ type: Boolean }) hideNodes = false;
   /** Heatmap colour scheme (a key of HEAT_PALETTES). */
   @property() heatPalette = 'classic';
+  /** Which layers are on, for the layers panel (changes are saved as display preferences). */
+  @property({ attribute: false }) layers: MapLayers = { nodes: true, hops: false, heat: false };
+  @property({ type: Boolean }) guessed = true;
+  @state() private _layersOpen = false;
   @property({ attribute: false }) hopStats: DirectHopStats | null = null;
   /** Used for the entity lookup only, so state changes don't re-render the map. */
   @property({ attribute: false, hasChanged: (value: unknown, old: unknown) => !old && !!value }) hass?: HomeAssistant;
@@ -268,11 +274,23 @@ export class NodesMap extends LitElement {
     .controls button.groups {
       font-size: 16px;
     }
-    .controls button.dots.on,
+    .controls button.layers.on,
     .controls button.groups.on {
       background: var(--primary-color, #03a9f4);
       color: #fff;
     }
+    .layers-panel { position: absolute; top: 8px; right: 50px; z-index: 3; width: 250px; max-width: calc(100% - 66px); box-sizing: border-box;
+      max-height: calc(100% - 16px); overflow: auto; padding: 6px; border-radius: 10px; background: var(--card-background-color, #fff);
+      border: 1px solid var(--divider-color, #ddd); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); color: var(--primary-text-color); }
+    .layers-panel h5 { margin: 2px 6px 4px; font-size: 12px; font-weight: 500; color: var(--secondary-text-color); }
+    .layers-panel label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; cursor: pointer; }
+    .layers-panel label.sub { padding-left: 30px; font-size: 12px; }
+    .palettes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px 6px 6px 30px; }
+    .palettes button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 4px 6px; border-radius: 6px;
+      border: 1px solid transparent; background: none; color: var(--primary-text-color); font: inherit; font-size: 11px; cursor: pointer; }
+    .palettes button.on { border-color: var(--primary-color, #03a9f4); }
+    .palettes button:hover { background: rgba(127, 127, 127, 0.12); }
+    .swatch { display: block; width: 100%; height: 8px; border-radius: 4px; }
     .legend {
       flex: none;
       display: flex;
@@ -923,19 +941,54 @@ export class NodesMap extends LitElement {
     }
   }
 
+  /** The layers panel: which layers are drawn, guessed hops and the heatmap colours. */
+  private _renderLayers() {
+    const L = this.layers;
+    const tick = (k: keyof MapLayers, label: string, tip: string) => html`<label title=${tip}>
+      <input type="checkbox" .checked=${L[k]} @change=${(e: Event) => setMapLayers({ ...L, [k]: (e.target as HTMLInputElement).checked })} />${label}</label>`;
+    return html`<div class="layers-panel" role="group" aria-label="Map shows" @keydown=${(e: Event) => e.stopPropagation()}>
+      <h5>Map shows</h5>
+      ${tick('nodes', 'Nodes', '')}
+      ${tick('hops', 'Direct hops', 'Lines between nodes heard passing messages straight to each other')}
+      ${L.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
+        <input type="checkbox" .checked=${this.guessed} @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>` : nothing}
+      ${tick('heat', 'Heatmap', 'Where your heard messages were relayed')}
+      ${L.heat ? html`<div class="palettes" role="radiogroup" aria-label="Heatmap colours">
+        ${Object.entries(HEAT_PALETTES).map(([id, p]) => html`<button role="radio" aria-checked=${id === this.heatPalette}
+          class=${id === this.heatPalette ? 'on' : ''} title=${p.name} @click=${() => setHeatPalette(id)}>
+          <span class="swatch" style="background:linear-gradient(90deg, ${p.colours.join(', ')})"></span>${p.name}</button>`)}
+      </div>` : nothing}
+    </div>`;
+  }
+
+  /** Centre on our companion, close enough to see the nearby repeaters. */
+  private _zoomHome() {
+    const map = this.renderRoot.querySelector('ha-map') as HaMapElement | null;
+    const gl = map && this._gl(map);
+    if (!this.home) return;
+    const center: [number, number] = [this.home.lon, this.home.lat];
+    if (gl) (gl as unknown as { flyTo: (o: unknown) => void }).flyTo({ center, zoom: Math.max(11, (gl as unknown as { getZoom: () => number }).getZoom()), duration: 700 });
+    else (map as unknown as { leafletMap?: { setView: (c: [number, number], z: number) => void } })?.leafletMap?.setView([this.home.lat, this.home.lon], 11);
+    this._onMapMoved?.();
+  }
+
   render() {
     if (this._available === null) return html`<div class="wrap"></div>`;
     if (!this._available) return html`<div class="wrap"><div class="note">${NO_MAP_NOTE}</div></div>`;
     return html`
       <div class="wrap" @hass-more-info=${this._onMoreInfo}
+        @pointerdown=${(e: Event) => { if (this._layersOpen && !e.composedPath().some((el) => (el as HTMLElement).classList?.contains('layers-panel') || (el as HTMLElement).classList?.contains('layers'))) this._layersOpen = false; }}
         @pointerup=${this._onMapMoved} @wheel=${this._onMapMoved} @touchend=${this._onMapMoved}>
         <ha-map></ha-map>
         ${this._renderBubble()}
         ${this._tip ? html`<div class="hop-tip" style="left:${this._tip.x + 12}px;top:${this._tip.y + 12}px">${this._tip.text}</div>` : nothing}
         <div class="controls">
           <button aria-label="Show all" title="Show all" @click=${() => this._fit()}>⤢</button>
-
+          <button class="layers ${this._layersOpen ? 'on' : ''}" aria-label="Map shows" title="Map shows" aria-expanded=${this._layersOpen}
+            @click=${() => { this._layersOpen = !this._layersOpen; }}>${layersIcon}</button>
+          ${this.home ? html`<button aria-label="Zoom to your companion" title="Zoom to your companion" @click=${() => this._zoomHome()}>${homeIcon}</button>` : nothing}
         </div>
+        ${this._layersOpen ? this._renderLayers() : nothing}
       </div>
       <div class="legend">
         <span><span class="dot" style="background:${TYPE_COLORS[2]}"></span>Repeater</span>

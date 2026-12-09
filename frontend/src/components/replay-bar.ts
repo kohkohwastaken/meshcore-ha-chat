@@ -1,5 +1,4 @@
 import { LitElement, html, css, nothing } from 'lit';
-import { keepMenusOnScreen } from '../utils/keep-on-screen';
 import { customElement, property, state } from 'lit/decorators.js';
 import type { Route } from '../utils/replay';
 import { backIcon, forwardIcon, pauseIcon, playIcon } from '../utils/icons';
@@ -130,7 +129,10 @@ export class ReplayBar extends LitElement {
   private _closeChats = () => { this._chatsOpen = false; this._datesOpen = false; };
 
   protected updated(changed: Map<string, unknown>): void {
-    keepMenusOnScreen(this.renderRoot, '.menu');
+    // Only for real changes: a redraw here redraws the page, which sets these again.
+    if (['routes', 'chatNames', '_range', '_from', '_to', '_speed', '_trail', '_chats', '_chatsOpen', '_datesOpen', '_live'].some((k) => changed.has(k))) {
+      this.dispatchEvent(new CustomEvent('replay-ui'));
+    }
     if (changed.has('routes') && this.routes.length && !this._started) {
       this._started = true;
       // Start a day back, so pressing play shows the last day.
@@ -241,48 +243,69 @@ export class ReplayBar extends LitElement {
 
   static styles = css`
     :host { display: block; }
-    .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: var(--card-background-color);
+    .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 10px; background: var(--card-background-color);
       border: 1px solid var(--divider-color, #333); border-radius: 10px; }
     .round { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--divider-color, #444); background: transparent;
       color: var(--primary-text-color); cursor: pointer; font-size: 13px;
       display: inline-flex; align-items: center; justify-content: center; padding: 0; }
     .round.pri { background: var(--primary-color, #03a9f4); border-color: var(--primary-color, #03a9f4); color: #fff; }
-    .tl { position: relative; flex: 1; min-width: 180px; height: 40px; }
+    .tl { position: relative; flex: 1; min-width: 120px; height: 40px; }
     canvas { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 26px; }
     input[type='range'] { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; }
-    .menu.dates { width: auto; padding: 8px 12px; display: grid; gap: 8px; }
-    .menu.dates label { display: grid; gap: 3px; padding: 0; font-size: 12px; color: var(--secondary-text-color); cursor: default; }
-    .menu.dates input { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
-      color: var(--primary-text-color); font: inherit; font-size: 13px; color-scheme: light dark; }
-    select, .btn { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
-      color: var(--primary-text-color); font: inherit; font-size: 12.5px; cursor: pointer; }
-    .btn.on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
-    .when { font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 128px; text-align: center; }
-    .wrap { position: relative; }
-    .menu { position: absolute; bottom: 42px; right: 0; z-index: 20; width: 250px; max-height: 320px; overflow: auto; padding: 6px 0;
-      background: var(--card-background-color); border: 1px solid var(--divider-color, #444); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); }
-    .menu label { display: flex; gap: 8px; align-items: center; padding: 5px 12px; font-size: 13px; cursor: pointer; }
-    .menu label span { margin-left: auto; color: var(--secondary-text-color); font-size: 11px; }
-    .menu .h { padding: 2px 12px 6px; font-size: 12px; color: var(--secondary-text-color); }
-    .menu a { color: var(--primary-color, #03a9f4); cursor: pointer; }
-    .empty { font-size: 13px; color: var(--secondary-text-color); padding: 6px; }
-    /* Phones: play controls, time and Live on one row, the timeline full width, then speed, trail and chats. */
+    .when { font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .empty { font-size: 12.5px; color: var(--secondary-text-color); white-space: nowrap; }
     @media (max-width: 600px) {
-      .bar { gap: 8px; padding: 8px; }
-      .when { flex: 1; min-width: 0; text-align: left; }
-      .tl { order: 1; flex: 1 0 100%; min-width: 0; }
-      select, .wrap { order: 2; flex: 1 1 0; min-width: 0; }
-      select { width: 100%; }
-      .wrap .btn { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .menu { width: min(250px, calc(100vw - 40px)); max-height: 50vh; }
+      .bar { padding: 6px 8px; gap: 6px; }
+      .round { width: 30px; height: 30px; }
+      .tl { min-width: 0; }
+      .when { order: 1; flex: 1 0 100%; text-align: center; }
     }
   `;
 
-  render() {
+  /**
+   * The replay settings (range, speed, trail, chats, Live). The page shows
+   * these in its toolbar, so the bar under the map can be all timeline; they
+   * use the page's control styles. Fires `replay-ui` when they need redrawing.
+   */
+  settingsTemplate() {
     const list = this._chatList();
     const n = this._chats ? list.filter(([c]) => this._chats!.has(c)).length : list.length;
     const name = (id: string) => this.chatNames.get(id) ?? id.split('.').pop() ?? id;
     const label = n === list.length ? 'Chats: all' : n === 0 ? 'Chats: none' : n === 1 ? `Chats: ${name([...this._chats!][0])}` : `Chats: ${n} of ${list.length}`;
+    return html`      <select class="sort-select" aria-label="Timeline covers" title="How much the timeline covers"
+        @change=${(e: Event) => this._setRange((e.target as HTMLSelectElement).value as RangeKey)}>
+        ${RANGES.map(([k, l]) => html`<option value=${k} ?selected=${k === this._range}>${l}</option>`)}</select>
+      ${this._range === 'custom' ? html`<div class="more-wrap rp-wrap" @click=${(e: Event) => e.stopPropagation()}>
+        <button class="sort-select replay-on" aria-haspopup="true" aria-expanded=${this._datesOpen} title="Change the dates"
+          @click=${() => { this._datesOpen = !this._datesOpen; this._chatsOpen = false; }}>${rangeText(this._from, this._to)} ▾</button>
+        ${this._datesOpen ? html`<div class="more-menu rp-menu rp-dates">
+          <label>From<input type="datetime-local" .value=${toLocalInput(this._from)}
+            @change=${(e: Event) => this._setDates(fromLocalInput((e.target as HTMLInputElement).value), this._to)} /></label>
+          <label>To<input type="datetime-local" .value=${toLocalInput(this._to)}
+            @change=${(e: Event) => this._setDates(this._from, fromLocalInput((e.target as HTMLInputElement).value))} /></label>
+        </div>` : nothing}
+      </div>` : nothing}
+
+      <select class="sort-select" aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
+        ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
+      <select class="sort-select" aria-label="How long hops stay lit" @change=${(e: Event) => { this._trail = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
+        ${TRAILS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._trail}>${l}</option>`)}</select>
+      <div class="more-wrap rp-wrap" @click=${(e: Event) => e.stopPropagation()}>
+        <button class="sort-select ${n === list.length ? '' : 'replay-on'}" aria-haspopup="true" aria-expanded=${this._chatsOpen}
+          @click=${() => { this._chatsOpen = !this._chatsOpen; this._datesOpen = false; }}>${label} ▾</button>
+        ${this._chatsOpen ? html`<div class="more-menu rp-menu">
+          <div class="h"><a @click=${() => { this._chats = null; this._emitSettings(); }}>All</a> ·
+            <a @click=${() => { this._chats = new Set(); this._emitSettings(); }}>None</a></div>
+          ${list.map(([id, count]) => html`<label><input type="checkbox" .checked=${!this._chats || this._chats.has(id)}
+            @change=${(e: Event) => this._toggleChat(id, (e.target as HTMLInputElement).checked)} />${name(id)}<span>${count.toLocaleString()}</span></label>`)}
+        </div>` : nothing}
+      </div>
+      <button class="sort-select ${this._live ? 'replay-on' : ''}" aria-pressed=${this._live}
+        title=${this._live ? 'Following now: new messages appear as they are heard' : 'Jump to now and follow new messages'}
+        @click=${() => this._setLive(!this._live)}>${this._live ? '● Live' : 'Live'}</button>`;
+  }
+
+  render() {
     const span = Math.max(1, this._t1 - this._t0);
     const when = new Date(this._t * 1000);
     return html`<div class="bar" @keydown=${stopHaKeys}>
@@ -296,37 +319,7 @@ export class ReplayBar extends LitElement {
       <div class="tl"><canvas></canvas>
         <input type="range" min="0" max="1000" aria-label="Replay time" .value=${String(Math.round(((this._t - this._t0) / span) * 1000))}
           @input=${(e: Event) => { this._stop(); this._seek(this._t0 + (span * Number((e.target as HTMLInputElement).value)) / 1000); }} /></div>
-      <select aria-label="Timeline covers" title="How much the timeline covers"
-        @change=${(e: Event) => this._setRange((e.target as HTMLSelectElement).value as RangeKey)}>
-        ${RANGES.map(([k, l]) => html`<option value=${k} ?selected=${k === this._range}>${l}</option>`)}</select>
-      ${this._range === 'custom' ? html`<div class="wrap" @click=${(e: Event) => e.stopPropagation()}>
-        <button class="btn on" aria-haspopup="true" aria-expanded=${this._datesOpen} title="Change the dates"
-          @click=${() => { this._datesOpen = !this._datesOpen; this._chatsOpen = false; }}>${rangeText(this._from, this._to)} ▾</button>
-        ${this._datesOpen ? html`<div class="menu dates">
-          <label>From<input type="datetime-local" .value=${toLocalInput(this._from)}
-            @change=${(e: Event) => this._setDates(fromLocalInput((e.target as HTMLInputElement).value), this._to)} /></label>
-          <label>To<input type="datetime-local" .value=${toLocalInput(this._to)}
-            @change=${(e: Event) => this._setDates(this._from, fromLocalInput((e.target as HTMLInputElement).value))} /></label>
-        </div>` : nothing}
-      </div>` : nothing}
 
-      <select aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
-        ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
-      <select aria-label="How long hops stay lit" @change=${(e: Event) => { this._trail = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
-        ${TRAILS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._trail}>${l}</option>`)}</select>
-      <div class="wrap" @click=${(e: Event) => e.stopPropagation()}>
-        <button class="btn ${n === list.length ? '' : 'on'}" aria-haspopup="true" aria-expanded=${this._chatsOpen}
-          @click=${() => { this._chatsOpen = !this._chatsOpen; this._datesOpen = false; }}>${label} ▾</button>
-        ${this._chatsOpen ? html`<div class="menu">
-          <div class="h"><a @click=${() => { this._chats = null; this._emitSettings(); }}>All</a> ·
-            <a @click=${() => { this._chats = new Set(); this._emitSettings(); }}>None</a></div>
-          ${list.map(([id, count]) => html`<label><input type="checkbox" .checked=${!this._chats || this._chats.has(id)}
-            @change=${(e: Event) => this._toggleChat(id, (e.target as HTMLInputElement).checked)} />${name(id)}<span>${count.toLocaleString()}</span></label>`)}
-        </div>` : nothing}
-      </div>
-      <button class="btn ${this._live ? 'on' : ''}" aria-pressed=${this._live}
-        title=${this._live ? 'Following now: new messages appear as they are heard' : 'Jump to now and follow new messages'}
-        @click=${() => this._setLive(!this._live)}>${this._live ? '● Live' : 'Live'}</button>
     </div>`;
   }
 }

@@ -3,7 +3,7 @@ import { TYPE_COLORS } from '../utils/ha-map';
 import { UNVERIFIED_EVENT, loadUnverified, unverifiedSince, watchUnverified } from '../utils/unverified';
 import {
   DISPLAY_PREFS_EVENT, HEARD_OPTIONS, heardFromSecs, heardRecently, heardSince, heardWithin, mapLayers, setHeardSince, setHeardWithin,
-  setMapLayers, setHeatPalette, heatPalette, setShowGuessedHops, showGuessedHops, type HeardWithin, type MapLayers,
+  setMapLayers, heatPalette, showGuessedHops, type HeardWithin, type MapLayers,
 } from '../utils/display-prefs';
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
@@ -17,7 +17,6 @@ import type { ReplaySettings } from '../components/replay-bar';
 import type { ReplayView } from '../components/nodes-map';
 import { keepMenusOnScreen } from '../utils/keep-on-screen';
 import { playIcon, stopIcon } from '../utils/icons';
-import { HEAT_PALETTES } from '../components/nodes-map';
 import type {
   PrimaryCategory, TypeCounts, NodeCounts, DirectHop, DirectHopStats,
 } from '../api';
@@ -34,7 +33,6 @@ const VIEW_STORAGE_KEY = 'meshcore-nodes-view';
 
 type NodeType = 'clients' | 'repeaters' | 'room_servers' | 'sensors';
 
-const LAYERS_MENU_W = 280;
 const trailText = (secs: number) => (secs >= 86400 ? `${Math.round(secs / 86400)} day${secs >= 172800 ? 's' : ''}` : secs >= 3600 ? `${Math.round(secs / 3600)} hour${secs >= 7200 ? 's' : ''}` : `${Math.round(secs / 60)} minutes`);
 
 function hasPosition(c: Contact): boolean {
@@ -107,17 +105,6 @@ export class NodesPage extends LitElement {
   };
   /** Which layers the map draws, and whether guessed hops count. */
   @state() private _layers: MapLayers = mapLayers();
-  @state() private _layersOpen = false;
-  private _layersAt = { left: 8, top: 0 };
-
-  /** Open the Map shows menu under its button, at a fixed width, kept on screen. */
-  private _toggleLayers(btn: HTMLElement) {
-    if (this._layersOpen) { this._layersOpen = false; return; }
-    const r = btn.getBoundingClientRect();
-    const w = Math.min(LAYERS_MENU_W, window.innerWidth - 16);
-    this._layersAt = { left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)), top: r.bottom + 4 };
-    this._layersOpen = true;
-  }
   @state() private _palette = heatPalette();
   @state() private _guessed = showGuessedHops();
   @state() private _hops: DirectHop[] | null = null;
@@ -271,6 +258,21 @@ export class NodesPage extends LitElement {
     return this._sortBy === 'found' ? 0 : heardFromSecs(this._heard);
   }
 
+  /** Every node with a known position, ignoring the toolbar's filters: replay places routes with these. */
+  @state() private _replayNodes: Contact[] = [];
+  private async _loadReplayNodes() {
+    if (!this.hass) return;
+    try {
+      const all: Contact[] = [];
+      for (;;) {
+        const r = await getContactsPaginated(this.hass, 'all', { limit: MAP_PAGE_SIZE, offset: all.length, entryId: this.config?.entry_id });
+        all.push(...r.contacts);
+        if (!r.contacts.length || all.length >= r.total) break;
+      }
+      this._replayNodes = all.filter(hasPosition);
+    } catch { /* fall back to the filtered map nodes */ }
+  }
+
   /** Routes are loaded from this time on (epoch seconds; 0 = everything). */
   private _routesSince = Infinity;
 
@@ -307,13 +309,17 @@ export class NodesPage extends LitElement {
     return this._relayMemo;
   }
 
+  private _chatNamesMemo: { routes: Route[]; out: Map<string, string> } | null = null;
+  /** Chat id → name (the same Map until the routes change, so the replay bar isn't redrawn needlessly). */
   private _chatNames(): Map<string, string> {
+    if (this._chatNamesMemo?.routes === this._routes) return this._chatNamesMemo.out;
     const m = new Map<string, string>();
     for (const r of this._routes) {
       if (m.has(r.chat)) continue;
       const f = String(this.hass?.states[r.chat]?.attributes?.friendly_name ?? r.chat.split('.').pop());
       m.set(r.chat, f.replace(/ Messages$/, '').replace(/^MeshCore .*?\) /, ''));
     }
+    this._chatNamesMemo = { routes: this._routes, out: m };
     return m;
   }
 
@@ -321,6 +327,7 @@ export class NodesPage extends LitElement {
     this._replayOn = !this._replayOn;
     if (this._replayOn) {
       this._startReplayTimer();
+      void this._loadReplayNodes();
       if (!this._layers.hops && !this._layers.heat) setMapLayers({ ...this._layers, heat: true });
     } else {
       this._replay = null;
@@ -807,6 +814,24 @@ export class NodesPage extends LitElement {
     /* On a short screen the map keeps a usable size and the page scrolls, instead of the map spilling over the replay bar. */
     .content-area.map-view .map-split { min-height: 320px; }
     .trail-row { cursor: pointer; }
+    .tb-grow { flex: 1; }
+    .slim-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 12.5px; }
+    .list-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding: 6px 8px;
+      border: 1px solid var(--divider-color, #444); border-radius: 8px; background: var(--card-background-color); color: var(--secondary-text-color); }
+    .list-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--primary-text-color); font: inherit; font-size: 13px; }
+    .list-search .clear-search { position: static; }
+    /* Wide screens: in map view the search sits at the top of the node list instead of the toolbar. */
+    @media (min-width: 871px) { .search-bar.in-list-on-wide { display: none; } }
+    @media (max-width: 870px) { .list-search { display: none; } }
+    .rp-menu { width: 250px; max-height: 320px; overflow: auto; }
+    .rp-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+    .rp-menu label span { margin-left: auto; color: var(--secondary-text-color); font-size: 11px; }
+    .rp-menu .h { padding: 2px 12px 6px; font-size: 12px; color: var(--secondary-text-color); }
+    .rp-menu a { color: var(--primary-color, #03a9f4); cursor: pointer; }
+    .rp-dates { width: auto; padding: 8px 12px; display: grid; gap: 8px; }
+    .rp-dates label { display: grid; gap: 3px; padding: 0; font-size: 12px; color: var(--secondary-text-color); cursor: default; }
+    .rp-dates input { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
+      color: var(--primary-text-color); font: inherit; font-size: 13px; color-scheme: light dark; }
     .list-mode { display: flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 12px; color: var(--secondary-text-color); }
     .list-mode button { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--divider-color, #555); background: none; color: inherit; font: inherit; cursor: pointer; }
     .list-mode button.on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
@@ -1169,12 +1194,11 @@ export class NodesPage extends LitElement {
         const inside = (cls: string) => e.composedPath().some((n) => n instanceof HTMLElement && n.classList.contains(cls));
         if (this._moreOpen && !inside('more-wrap')) this._moreOpen = false;
         if (this._typesOpen && !inside('types-wrap')) this._typesOpen = false;
-        if (this._layersOpen && !inside('layers-wrap')) this._layersOpen = false;
       }}>
         <div class="nodes-header">
           <!-- Search + actions row -->
           <div class="header-actions">
-            <div class="search-bar" style="flex: 1;">
+            ${this._replayOn ? nothing : html`<div class="search-bar ${this._view === 'map' ? 'in-list-on-wide' : ''}" style="flex: 1;">
               <span class="search-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></span>
               <input
                 type="text"
@@ -1184,7 +1208,8 @@ export class NodesPage extends LitElement {
               ${this._searchQuery
                 ? html`<button class="clear-search" @click=${() => { this._searchQuery = ''; this._loadPage(true); }}>✕</button>`
                 : nothing}
-            </div>
+            </div>`}
+            ${this._replayOn ? this._renderReplayToolbar() : html`
             <button class="sort-select filters-btn ${this._activeFilters() ? 'replay-on' : ''}" aria-expanded=${this._filtersOpen}
               @click=${() => { this._filtersOpen = !this._filtersOpen; }}>Filters${this._activeFilters() ? ` (${this._activeFilters()})` : ''} ${this._filtersOpen ? '▴' : '▾'}</button>
             <div class="filters ${this._filtersOpen ? 'open' : ''}">
@@ -1232,30 +1257,8 @@ export class NodesPage extends LitElement {
               ${this._heard === 'custom' ? html`<input class="sort-select" type="date" aria-label="Heard since"
                 .value=${heardSince()} max=${new Date().toISOString().slice(0, 10)}
                 @change=${(e: Event) => setHeardSince((e.target as HTMLInputElement).value)} />` : nothing}
-              ${this._view === 'map' ? html`
-                <div class="more-wrap layers-wrap">
-                  <button class="sort-select types-btn" aria-haspopup="true" aria-expanded=${this._layersOpen}
-                    @click=${(e: Event) => this._toggleLayers(e.currentTarget as HTMLElement)}>Map shows: ${this._layersLabel()} ▾</button>
-                  ${this._layersOpen ? html`
-                    <div class="more-menu types-menu layers-menu" role="group" aria-label="Map shows"
-                      style="left:${this._layersAt.left}px;top:${this._layersAt.top}px">
-                      ${([['nodes', 'Nodes', ''], ['hops', 'Direct hops', 'Lines between nodes heard passing messages straight to each other'], ['heat', 'Heatmap', 'Where your heard messages were relayed']] as const).map(([k, l, tip]) => html`
-                        <label title=${tip}><input type="checkbox" .checked=${this._layers[k]}
-                          @change=${(e: Event) => setMapLayers({ ...this._layers, [k]: (e.target as HTMLInputElement).checked })} />${l}</label>
-                        ${k === 'hops' && this._layers.hops ? html`<label class="sub" title="Include hops whose repeater was picked as the nearest of several sharing its short key">
-                          <input type="checkbox" .checked=${this._guessed}
-                            @change=${(e: Event) => setShowGuessedHops((e.target as HTMLInputElement).checked)} />Include guessed hops</label>` : nothing}
-                        ${k === 'heat' && this._layers.heat ? html`<div class="palettes" role="radiogroup" aria-label="Heatmap colours">
-                          ${Object.entries(HEAT_PALETTES).map(([id, p]) => html`<button role="radio" aria-checked=${id === this._palette}
-                            class=${id === this._palette ? 'on' : ''} title=${p.name} @click=${() => setHeatPalette(id)}>
-                            <span class="swatch" style="background:linear-gradient(90deg, ${p.colours.join(', ')})"></span>${p.name}</button>`)}
-                        </div>` : nothing}`)}
-                    </div>` : nothing}
-                </div>` : nothing}`}
+`}
             </div>
-            ${this._view === 'map' ? html`
-                <button class="sort-select ${this._replayOn ? 'replay-on' : ''}" aria-pressed=${this._replayOn}
-                  title="Play back the routes of your stored messages" @click=${() => this._toggleReplay()}>${this._replayOn ? html`${stopIcon} Close replay` : html`${playIcon} Replay`}</button>` : nothing}
             <div class="more-wrap">
               <button class="sync-btn" aria-label="More actions" aria-haspopup="menu"
                 @click=${() => { this._moreOpen = !this._moreOpen; }}>⋯</button>
@@ -1275,6 +1278,10 @@ export class NodesPage extends LitElement {
               <button role="radio" aria-checked=${this._view === 'list'} class=${this._view === 'list' ? 'on' : ''}
                 @click=${() => this._setView('list')}>List</button>
             </div>
+            ${this._view === 'map' ? html`<span class="tb-grow"></span>
+              <button class="sort-select slim-btn" title="Play back the routes of your stored messages"
+                @click=${() => this._toggleReplay()}>${playIcon} Replay</button>` : nothing}
+            `}
           </div>
         </div>
 
@@ -1586,6 +1593,11 @@ export class NodesPage extends LitElement {
     return html`
       <div class="map-split">
         ${this._replayOn ? this._renderTrailList() : html`<div class="map-list" role="list" aria-label="Nodes">
+          <div class="list-search">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="text" placeholder="Search nodes…" aria-label="Search nodes" .value=${this._searchQuery} @input=${this._onSearchInput}>
+            ${this._searchQuery ? html`<button class="clear-search" aria-label="Clear search" @click=${() => { this._searchQuery = ''; this._loadPage(true); }}>✕</button>` : nothing}
+          </div>
           ${list.map((c) => html`
             <button role="listitem" class="map-row ${card?.public_key === c.public_key ? 'on' : ''}"
               @click=${() => this._focusOnMap(c)}
@@ -1601,7 +1613,9 @@ export class NodesPage extends LitElement {
         <div class="map-wrap">
           <meshcore-nodes-map
             .hass=${this.hass}
-            .nodes=${shown}
+            .nodes=${this._replayOn && this._replayNodes.length ? this._replayNodes : shown}
+            .layers=${this._layers}
+            ?guessed=${this._guessed}
             .home=${this._home}
             ?loading=${this._mapLoading}
             .selected=${card}
@@ -1622,6 +1636,7 @@ export class NodesPage extends LitElement {
         </div>
       </div>
       ${this._replayOn ? html`<meshcore-replay-bar class="replay" .routes=${this._routes}
+        @replay-ui=${() => this.requestUpdate()}
         @replay-range=${(e: CustomEvent<{ since: number }>) => void this._loadRoutes(false, e.detail.since)} .chatNames=${this._chatNames()}
         @replay-settings=${(e: CustomEvent<ReplaySettings>) => { this._replay = { ...e.detail }; }}
         @replay-time=${(e: CustomEvent<{ t: number }>) => this._onReplayTime(e.detail.t)}
@@ -1634,10 +1649,7 @@ export class NodesPage extends LitElement {
     return (this._primaryFilter !== 'all' ? 1 : 0) + (this._types.length ? 1 : 0) + (this._heard !== '0' ? 1 : 0);
   }
 
-  private _layersLabel() {
-    const on = [this._layers.nodes && 'nodes', this._layers.hops && 'hops', this._layers.heat && 'heatmap'].filter(Boolean);
-    return on.length ? on.join(', ') : 'nothing';
-  }
+
 
   /** " · 42 relayed" when the list is sorted by relays or the heatmap is on. */
   private _relayLabel(c: Contact) {
@@ -1645,6 +1657,14 @@ export class NodesPage extends LitElement {
     if (!this._routes.length) return '';
     const n = this._relayStats().counts.get(String(c.public_key ?? '').toLowerCase().slice(0, 12)) ?? 0;
     return n ? ` · ${n.toLocaleString()} relayed` : '';
+  }
+
+  /** In replay the toolbar holds only replay's own settings (from the bar) and Close. */
+  private _renderReplayToolbar() {
+    const bar = this.renderRoot?.querySelector('meshcore-replay-bar') as (HTMLElement & { settingsTemplate?: () => unknown }) | null;
+    return html`${bar?.settingsTemplate?.() ?? nothing}
+      <span class="tb-grow"></span>
+      <button class="sort-select slim-btn replay-on" title="Close replay" @click=${() => this._toggleReplay()}>${stopIcon} Close</button>`;
   }
 
   private _renderTrailList() {

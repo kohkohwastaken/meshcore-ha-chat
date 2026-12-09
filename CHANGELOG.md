@@ -2,6 +2,14 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.17
+
+- **Replay layout.** While replay is on, the toolbar holds only replay's settings (range, speed, trail, chats, Live) and **Close**; everything that doesn't affect replay is hidden until you close it. The bar under the map is now one slim row: play controls and a full-width timeline (the time sits under it on phones).
+- **Replay places every node.** Routes are drawn using every node with a known location, so the Heard period and node filters no longer drop repeaters from replay.
+- **Map buttons.** *Map shows* is now a layers button on the map, beside ⤢, with the same options (nodes, direct hops, guessed hops, heatmap and colours). A new **home** button zooms to your companion.
+- **Search** sits at the top of the node list beside the map (still in the toolbar on phones and in List view).
+- **▶ Replay** is a smaller button at the far right of the toolbar, where **Close** appears during replay.
+
 ## 0.4.18-beta.16
 
 - **Replay dates stay out of the timeline's way.** With **Choose dates…**, the dates now sit behind one compact button (e.g. "8 Dec, 09:00 – 9 Dec, 13:00 ▾") that opens the From and To pickers, instead of two wide boxes squeezing the timeline.

@@ -168,6 +168,18 @@ Open the contact and click **Remove**, then confirm. It comes off your radio str
 - **Map | List** switches between the map and a list. Click a node for its details beside the map; the selected pin is highlighted.
 - **Filters**: Added/Discovered, node types (tick one, several or all), and **Heard** (24 hours, 7 days, 30 days, 1 year, or since a date). Settings → Nodes sets the default.
 - **Show on map** (from a contact or node's details) jumps to that node, if it has a location.
+- **Search** sits at the top of the node list beside the map (in the toolbar on phones and in List view).
+- **Map buttons** (top right): ⤢ shows every node; the **layers** button chooses what the map shows (nodes, direct hops with or without guessed hops, and the heatmap with its colours); the **home** button zooms to your companion.
+
+### Replay
+
+**▶ Replay** (far right of the toolbar, map view) plays back the routes of your stored messages. While it's on, the toolbar holds only replay's settings and **Close**:
+
+- **Range**: last 24 hours, 7 days, 30 days or year, everything stored, or your own dates.
+- **Speed**, and **Trail** (how long repeaters and hops stay lit after a message passes).
+- **Chats** to include, and **Live** to follow new messages as they're heard.
+
+The bar under the map has play, ±1 hour and the timeline. Hover a message in the list to see its route; click to keep it shown. Replay places routes using every node with a known location, whatever the node filters are set to.
 
 ### Clearing stale nodes
 
