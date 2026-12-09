@@ -103,8 +103,8 @@ export function classifyEntity(entity: any): EntityInfo | null {
   // appended by upstream's entity registration), so endsWith('_rate')
   // misses them — match the `_rate_` infix instead.
   if (eid.includes('_rate_')) return null;
-  // full_evts is an internal counter (full-buffer events on TX queue) the
-  // user has no actionable signal on -- removed per iter8 review.
+  // full_evts is the radio's error flags (not a count, despite upstream's
+  // "Full Events" name); the Health section decodes it as "Flags since restart".
   if (eid.includes('full_evts')) return null;
   if (eid.includes('node_status') || eid.includes('companion_prefix')
       || eid.includes('request_rate') || eid.includes('delivery')

@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { repeaterIssues, issueLevel, describeDrift, radioFormErrors, sameRadio, allowanceSummary, every } from '../src/utils/repeater';
+import { decodeErrFlags, repeaterIssues, issueLevel, describeDrift, radioFormErrors, sameRadio, allowanceSummary, every } from '../src/utils/repeater';
 
 describe('repeater helpers', () => {
   it('flags offline, low battery and faults, worst first', () => {
-    expect(repeaterIssues({ online: false, battery: 8, faults: 1 })).toEqual(['offline', 'battery low', 'fault']);
-    expect(issueLevel(['fault'])).toBe('warn');
+    expect(repeaterIssues({ online: false, battery: 8, errFlags: 1 })).toEqual(['offline', 'battery low', 'queue full']);
+    expect(issueLevel(['queue full'])).toBe('warn');
     expect(issueLevel(['battery low'])).toBe('err');
-    expect(repeaterIssues({ online: true, battery: null, faults: 0 })).toEqual([]);
+    expect(repeaterIssues({ online: true, battery: null, errFlags: 0 })).toEqual([]);
   });
   it('describes clock drift to the minute', () => {
     expect(describeDrift(-130, false)).toMatchObject({ text: 'about 2 min slow', slow: true });
@@ -36,5 +36,19 @@ describe('regions', () => {
     expect(describeRegions('* F\n uk F\n  wales F\n   sa^ F\n   carmarthen F').summary).toBe('#uk › #wales › #sa, #carmarthen');
     expect(describeRegions('* F\n uk F\n  kent F\n  essex').summary).toBe('#uk › #kent, #essex (floods blocked)');
     expect(describeRegions('*\n sa F').summary).toBe('#sa · other floods blocked');
+  });
+});
+
+describe('repeater error flags', () => {
+  it('is flags, not a count: 2 is a channel-busy timeout and not a problem', () => {
+    expect(decodeErrFlags(2).map((f) => f.name)).toEqual(['Channel-busy timeout']);
+    expect(repeaterIssues({ online: true, battery: 90, errFlags: 2 })).toEqual([]);
+  });
+  it('names each flag set, and only dropped packets or a stuck radio count as problems', () => {
+    expect(decodeErrFlags(7).map((f) => f.short)).toEqual(['queue full', 'channel busy', 'radio stuck']);
+    expect(repeaterIssues({ online: true, battery: null, errFlags: 7 })).toEqual(['queue full', 'radio stuck']);
+    expect(decodeErrFlags(0)).toEqual([]);
+    expect(decodeErrFlags(null)).toEqual([]);
+    expect(decodeErrFlags(NaN)).toEqual([]);
   });
 });

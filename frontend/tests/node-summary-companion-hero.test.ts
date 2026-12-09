@@ -197,9 +197,9 @@ describe('node-summary companion hero — Self Diagnostics ENABLED', () => {
 
   it('summarises the radio fault flags in Health, since the last restart', () => {
     const health = el.shadowRoot?.querySelector('.health-grid')?.textContent ?? '';
-    expect(health).toContain('Faults since restart');
+    expect(health).toContain('Flags since restart');
     // err_pool_full is 'on'.
-    expect(health).toContain('Message pool full');
+    expect(health).toContain('Queue full');
   });
 });
 

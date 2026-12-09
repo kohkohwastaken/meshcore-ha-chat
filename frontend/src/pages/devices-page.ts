@@ -6,7 +6,7 @@ import type { HomeAssistant, PanelConfig, ManagedDevice, MeshCoreDevice, Neighbo
 import '../components/repeater-log';
 import { getManagedDevices, executeRemote, getNeighbors, getContacts, getRepeaterSettings, repeaterAction, repeaterSet, setLogSource, type RepeaterSettingsState, type RepeaterKey, type RepeaterReply } from '../api';
 import '../components/repeater-view';
-import { repeaterIssues, ago as agoSecs } from '../utils/repeater';
+import { ERR_FLAGS, issueLevel, repeaterIssues, ago as agoSecs } from '../utils/repeater';
 import '../components/sensor-tile';
 import '../components/node-summary';
 import '../components/snr-chart';
@@ -1030,11 +1030,11 @@ export class DevicesPage extends LitElement {
         return Number.isFinite(v) ? v : null;
       };
       const battery = num('battery_percentage');
-      const faults = num('full_evts') ?? 0;
+      const errFlags = num('full_evts');
       const online = statusClass === 'online' ? true : statusClass === 'offline' ? false : null;
       const st = d.status_entity_id ? this.hass?.states[d.status_entity_id] : undefined;
       const lastS = st?.attributes?.last_successful_request ? (Date.now() - Date.parse(String(st.attributes.last_successful_request))) / 1000 : null;
-      const issues = repeaterIssues({ online, battery, faults });
+      const issues = repeaterIssues({ online, battery, errFlags });
       return { d, type, online, battery, lastS, issues, guest: this._rep?.repeaters?.[d.pubkey_prefix.slice(0, 12).toLowerCase()]?.access === 'guest' };
     });
   }
@@ -1070,7 +1070,7 @@ export class DevicesPage extends LitElement {
             <td><span class="mc-dot" style="display:inline-block;margin-right:6px;background:${o.online === true ? 'var(--success-color,#4caf50)' : o.online === false ? 'var(--error-color,#f44336)' : 'var(--disabled-text-color,#888)'}"></span><b>${o.d.name}</b>${o.type === 'client' ? html` <span class="dim">client</span>` : nothing}${o.guest ? html` <span class="dim">guest</span>` : nothing}</td>
             <td>${o.battery !== null ? `${Math.round(o.battery)}%` : '—'}</td>
             <td>${o.lastS !== null ? agoSecs(o.lastS) : '—'}</td>
-            <td>${o.issues.length ? o.issues.map((t) => html`<span class="st ${t === 'fault' ? 'warn' : 'err'}">${t}</span> `) : html`<span class="st ok">OK</span>`}</td>
+            <td>${o.issues.length ? o.issues.map((t) => html`<span class="st ${issueLevel([t]) === 'err' ? 'err' : 'warn'}" title=${ERR_FLAGS.find((f) => f.short === t) ? `Since its last restart or Clear stats, ${ERR_FLAGS.find((f) => f.short === t)!.what}.` : ''}>${t}</span> `) : html`<span class="st ok">OK</span>`}</td>
             <td>${o.d.firmware_version?.match(/(\d+\.\d+(?:\.\d+)?)/)?.[1] ?? '—'}</td></tr>`)}</tbody></table></div>` : nothing}
       </div>
       ${sel ? this._renderDeviceSection(sel.d, sel.type) : nothing}

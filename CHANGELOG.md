@@ -2,6 +2,13 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.22
+
+- **Fixed: repeaters wrongly shown as "fault".** The value Home Assistant calls *Full Events* isn't a count: since firmware 1.6.1 it's three flags a radio sets the first time something happens, kept until a restart or Clear stats. The Repeaters table showed any of them as "fault". Now:
+  - **Channel-busy timeout** (waited over 4 seconds for a quiet moment, then sent anyway) is shown on the repeater as information, not as a problem.
+  - **Queue full** (a packet was dropped) and **radio stuck** (took over 8 seconds to start listening again) still show in the table, by name.
+  - The Health section lists each flag set as **Flags since restart**, with a tooltip saying what each means. The companion's own flags use the same names and levels.
+
 ## 0.4.18-beta.21
 
 - **Fixed:** in the node list beside the map, the scrollbar ran up behind the search box. The search now sits above the list, and only the nodes below it scroll.

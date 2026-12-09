@@ -12,6 +12,7 @@ import { longPress } from '../directives/long-press';
 import './stat-bar';
 import './stacked-bar';
 import './info-tip';
+import { ERR_FLAGS, decodeErrFlags } from '../utils/repeater';
 import './firmware-source';
 import './message-rate-chart';
 import './location-map';
@@ -1088,13 +1089,13 @@ export class NodeSummary extends LitElement {
     const faults = this.entities.filter((e) => e.entity_id.startsWith('binary_sensor.') && /err_(pool_full|cad_timeout|rx_timeout)/.test(e.entity_id));
     if (faults.length) {
       faults.forEach((f) => consumed.add(f.entity_id));
-      const names: Record<string, string> = { pool_full: 'Message pool full', cad_timeout: 'Channel-check timeout', rx_timeout: 'Receive timeout' };
+      // The same three flags as a repeater's, as one binary sensor each.
+      const bits: Record<string, number> = { pool_full: 1, cad_timeout: 2, rx_timeout: 4 };
       const on = faults.filter((f) => this.hass?.states[f.entity_id]?.state === 'on');
-      rows.push(html`<div class="health-row" title="Each stays set until the radio restarts"
-        @click=${() => this._fireMoreInfo((on[0] ?? faults[0]).entity_id)}><span class="hk">Faults since restart</span>
-        <span class="hv">${on.length
-          ? html`<span class="hbadge warn">${on.map((f) => Object.entries(names).find(([k]) => f.entity_id.includes(`err_${k}`))?.[1] ?? f.label).join(', ')}</span>`
-          : html`<span class="hbadge ok">None</span>`}</span></div>`);
+      const set = decodeErrFlags(on.reduce((n, f) => n | (Object.entries(bits).find(([k]) => f.entity_id.includes(`err_${k}`))?.[1] ?? 0), 0));
+      rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo((on[0] ?? faults[0]).entity_id)}>
+        <span class="hk">Flags since restart${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Notes the radio sets the first time something happens, kept until it restarts. ' + ERR_FLAGS.map((f) => `${f.name}: ${f.what}.`).join(' ') })}</span>
+        <span class="hv">${set.length ? set.map((f) => html`<span class="hbadge ${f.level}" title=${`Since its last restart, ${f.what}.`}>${f.name}</span> `) : html`<span class="hbadge ok">None</span>`}</span></div>`);
     }
     const lim = this._limits;
     const nodeCount = this._findEntityIdMatching('node_count');
@@ -1159,11 +1160,10 @@ export class NodeSummary extends LitElement {
     if (flags) {
       consumed.add(flags.entity_id);
       const v = this._readNumber(flags.entity_id);
-      const names = Number.isFinite(v) ? [[1, 'Queue full'], [2, 'Channel-busy timeout'], [4, 'Receive start timeout']]
-        .filter(([bit]) => (v as number) & (bit as number)).map(([, n]) => n as string) : [];
+      const set = decodeErrFlags(Number.isFinite(v) ? (v as number) : null);
       rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(flags.entity_id)}>
-        <span class="hk">Faults since restart${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Three flags the radio sets when something goes wrong: queue full, channel-busy timeout and receive start timeout. They stay set until it restarts.' })}</span>
-        <span class="hv">${names.length ? names.map((n) => html`<span class="hbadge warn">${n}</span> `) : html`<span class="hbadge ok">None</span>`}</span></div>`);
+        <span class="hk">Flags since restart${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Notes the radio sets the first time something happens, kept until it restarts or its stats are cleared. ' + ERR_FLAGS.map((f) => `${f.name}: ${f.what}.`).join(' ') + ' Shown as Full Events in Home Assistant, but it is not a count.' })}</span>
+        <span class="hv">${set.length ? set.map((f) => html`<span class="hbadge ${f.level}" title=${`Since its last restart or Clear stats, ${f.what}.`}>${f.name}</span> `) : html`<span class="hbadge ok">None</span>`}</span></div>`);
     }
     const ids = this._companionIds();
     const ok = (this._spark[ids.request_successes] || []).reduce((a, p) => a + Math.max(0, p.change ?? 0), 0);

@@ -12,12 +12,35 @@ export interface RadioForm extends RadioSettings {
 
 export const BANDWIDTHS = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
 
-/** Problems worth flagging on a repeater's card, most serious first. */
-export function repeaterIssues(o: { online: boolean | null; battery: number | null; faults: number }): string[] {
+/**
+ * The error flags a repeater (or companion) reports in its status: what
+ * MeshCore calls `err_events` and meshcore_py `full_evts`. Not a count: since
+ * firmware 1.6.1 each bit is set the first time something happens and stays
+ * set until a restart or Clear stats. `warn` ones mean traffic suffered;
+ * a channel-busy timeout just means it waited over 4 s, then sent anyway.
+ */
+export const ERR_FLAGS: Array<{ bit: number; name: string; short: string; level: 'warn' | 'info'; what: string }> = [
+  { bit: 1, name: 'Queue full', short: 'queue full', level: 'warn', what: 'it ran out of room for packets and dropped one' },
+  { bit: 2, name: 'Channel-busy timeout', short: 'channel busy', level: 'info', what: 'it heard traffic for over 4 seconds before a transmit, then sent anyway' },
+  { bit: 4, name: 'Receive start timeout', short: 'radio stuck', level: 'warn', what: 'its radio took over 8 seconds to start listening again' },
+];
+
+/** The flags set in a status value (none for a missing or non-numeric one). */
+export function decodeErrFlags(value: number | null | undefined): typeof ERR_FLAGS {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return [];
+  return ERR_FLAGS.filter((f) => (value & f.bit) !== 0);
+}
+
+/**
+ * Problems worth flagging on a repeater's card, most serious first. Error
+ * flags count only when traffic suffered (queue full, radio stuck); a
+ * channel-busy timeout is shown on the repeater itself, not as a problem.
+ */
+export function repeaterIssues(o: { online: boolean | null; battery: number | null; errFlags: number | null }): string[] {
   const out: string[] = [];
   if (o.online === false) out.push('offline');
   if (o.battery !== null && o.battery < 20) out.push('battery low');
-  if (o.faults > 0) out.push('fault');
+  for (const f of decodeErrFlags(o.errFlags)) if (f.level === 'warn') out.push(f.short);
   return out;
 }
 
