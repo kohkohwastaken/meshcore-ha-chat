@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.18-beta.16
+
+- **Replay dates stay out of the timeline's way.** With **Choose dates…**, the dates now sit behind one compact button (e.g. "8 Dec, 09:00 – 9 Dec, 13:00 ▾") that opens the From and To pickers, instead of two wide boxes squeezing the timeline.
+
 ## 0.4.18-beta.15
 
 - **Still heatmap in true proportion.** Each repeater's heat now follows how many messages it relayed in the Heard period. Before, every repeater that relayed anything showed at least 30%, so a repeater with one message looked almost as warm as a busy one.

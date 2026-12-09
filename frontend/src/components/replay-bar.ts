@@ -37,6 +37,15 @@ export function toLocalInput(t: number): string {
   const d = new Date(t * 1000);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+/** A short "8 Dec 09:00 – 9 Dec 13:00" for the dates button (year shown only when not this year). */
+export function rangeText(from: number, to: number): string {
+  const yr = new Date().getFullYear();
+  const f = (t: number) => {
+    const d = new Date(t * 1000);
+    return d.toLocaleString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== yr ? { year: 'numeric' } : {}), hour: '2-digit', minute: '2-digit' });
+  };
+  return `${f(from)} – ${f(to)}`;
+}
 export const fromLocalInput = (v: string): number => (v ? new Date(v).getTime() / 1000 : NaN);
 
 @customElement('meshcore-replay-bar')
@@ -50,6 +59,7 @@ export class ReplayBar extends LitElement {
   @state() private _trail = 3600;
   @state() private _chats: Set<string> | null = null;
   @state() private _chatsOpen = false;
+  @state() private _datesOpen = false;
   /** Following now: the playhead moves with the clock and new messages appear as they're heard. */
   @state() private _live = false;
   private _liveTimer = 0;
@@ -87,6 +97,7 @@ export class ReplayBar extends LitElement {
       this._to = this._t1;
     }
     this._range = k;
+    this._datesOpen = k === 'custom';
     try { localStorage.setItem(RANGE_KEY, k); } catch { /* storage unavailable */ }
     if (k === 'custom') this._setLive(false);
     this._setT(this._t);
@@ -116,7 +127,7 @@ export class ReplayBar extends LitElement {
     document.removeEventListener('click', this._closeChats);
   }
 
-  private _closeChats = () => { this._chatsOpen = false; };
+  private _closeChats = () => { this._chatsOpen = false; this._datesOpen = false; };
 
   protected updated(changed: Map<string, unknown>): void {
     keepMenusOnScreen(this.renderRoot, '.menu');
@@ -239,9 +250,10 @@ export class ReplayBar extends LitElement {
     .tl { position: relative; flex: 1; min-width: 180px; height: 40px; }
     canvas { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 26px; }
     input[type='range'] { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; margin: 0; }
-    .dates { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--secondary-text-color); flex-wrap: wrap; }
-    .dates input { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
-      color: var(--primary-text-color); font: inherit; font-size: 12.5px; color-scheme: light dark; }
+    .menu.dates { width: auto; padding: 8px 12px; display: grid; gap: 8px; }
+    .menu.dates label { display: grid; gap: 3px; padding: 0; font-size: 12px; color: var(--secondary-text-color); cursor: default; }
+    .menu.dates input { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
+      color: var(--primary-text-color); font: inherit; font-size: 13px; color-scheme: light dark; }
     select, .btn { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #555); background: var(--card-background-color);
       color: var(--primary-text-color); font: inherit; font-size: 12.5px; cursor: pointer; }
     .btn.on { border-color: var(--primary-color, #03a9f4); color: var(--primary-color, #03a9f4); }
@@ -287,12 +299,16 @@ export class ReplayBar extends LitElement {
       <select aria-label="Timeline covers" title="How much the timeline covers"
         @change=${(e: Event) => this._setRange((e.target as HTMLSelectElement).value as RangeKey)}>
         ${RANGES.map(([k, l]) => html`<option value=${k} ?selected=${k === this._range}>${l}</option>`)}</select>
-      ${this._range === 'custom' ? html`<span class="dates">
-        <input type="datetime-local" aria-label="From" .value=${toLocalInput(this._from)}
-          @change=${(e: Event) => this._setDates(fromLocalInput((e.target as HTMLInputElement).value), this._to)} />
-        <span>to</span>
-        <input type="datetime-local" aria-label="To" .value=${toLocalInput(this._to)}
-          @change=${(e: Event) => this._setDates(this._from, fromLocalInput((e.target as HTMLInputElement).value))} /></span>` : nothing}
+      ${this._range === 'custom' ? html`<div class="wrap" @click=${(e: Event) => e.stopPropagation()}>
+        <button class="btn on" aria-haspopup="true" aria-expanded=${this._datesOpen} title="Change the dates"
+          @click=${() => { this._datesOpen = !this._datesOpen; this._chatsOpen = false; }}>${rangeText(this._from, this._to)} ▾</button>
+        ${this._datesOpen ? html`<div class="menu dates">
+          <label>From<input type="datetime-local" .value=${toLocalInput(this._from)}
+            @change=${(e: Event) => this._setDates(fromLocalInput((e.target as HTMLInputElement).value), this._to)} /></label>
+          <label>To<input type="datetime-local" .value=${toLocalInput(this._to)}
+            @change=${(e: Event) => this._setDates(this._from, fromLocalInput((e.target as HTMLInputElement).value))} /></label>
+        </div>` : nothing}
+      </div>` : nothing}
 
       <select aria-label="Replay speed" @change=${(e: Event) => { this._speed = Number((e.target as HTMLSelectElement).value); this._emitSettings(); }}>
         ${SPEEDS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._speed}>${l}</option>`)}</select>
@@ -300,7 +316,7 @@ export class ReplayBar extends LitElement {
         ${TRAILS.map(([v, l]) => html`<option value=${v} ?selected=${v === this._trail}>${l}</option>`)}</select>
       <div class="wrap" @click=${(e: Event) => e.stopPropagation()}>
         <button class="btn ${n === list.length ? '' : 'on'}" aria-haspopup="true" aria-expanded=${this._chatsOpen}
-          @click=${() => { this._chatsOpen = !this._chatsOpen; }}>${label} ▾</button>
+          @click=${() => { this._chatsOpen = !this._chatsOpen; this._datesOpen = false; }}>${label} ▾</button>
         ${this._chatsOpen ? html`<div class="menu">
           <div class="h"><a @click=${() => { this._chats = null; this._emitSettings(); }}>All</a> ·
             <a @click=${() => { this._chats = new Set(); this._emitSettings(); }}>None</a></div>
