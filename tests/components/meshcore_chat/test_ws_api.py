@@ -3776,7 +3776,10 @@ async def test_ws_clear_discovered_contacts_clear_all_uses_correct_identifiers(
 ) -> None:
     """The no-threshold clear-all branch discards the FULL public key from the
     tracked set and looks the entity up by the integration's
-    ``{entry_id}_contact_{pubkey[:12]}`` unique_id (not the bare prefix)."""
+    ``{entry_id}_contact_{pubkey[:12]}`` unique_id (not the bare prefix).
+    This is the fallback for meshcore-ha before 3.0.8."""
+    coordinator.may_remove_discovered_entities = None
+    coordinator._remove_discovered_contact_entities = None
     coordinator._discovered_contacts = {_RC_FULL_PK: {"public_key": _RC_FULL_PK}}
     coordinator.tracked_diagnostic_binary_contacts = {_RC_FULL_PK}
     coordinator._store = MagicMock()
@@ -3805,6 +3808,38 @@ async def test_ws_clear_discovered_contacts_clear_all_uses_correct_identifiers(
         "binary_sensor", MESHCORE_DOMAIN, f"meshcore_entry_contact_{_RC_PREFIX}"
     )
     reg.async_remove.assert_called_once_with("binary_sensor.meshcore_contact")
+
+
+@pytest.mark.parametrize("may_remove", [True, False])
+async def test_ws_clear_discovered_contacts_uses_parent_teardown(
+    hass: HomeAssistant, coordinator: MagicMock, may_remove: bool
+) -> None:
+    """With meshcore-ha 3.0.8+, the parent decides: a contact on the node (or
+    any contact before the node's list is read) keeps its sensor and the
+    teardown is deferred; otherwise the parent removes it and forgets it."""
+    coordinator._discovered_contacts = {_RC_FULL_PK: {"public_key": _RC_FULL_PK}}
+    coordinator.may_remove_discovered_entities = MagicMock(return_value=may_remove)
+    coordinator._remove_discovered_contact_entities = MagicMock()
+    coordinator.defer_discovered_teardown = MagicMock()
+    coordinator.forget_contact_sensor = MagicMock()
+    coordinator._store = MagicMock()
+    coordinator._store.async_save = AsyncMock()
+    reg = MagicMock()
+    with patch("homeassistant.helpers.entity_registry.async_get", return_value=reg):
+        conn = _Connection()
+        await _call_ws(
+            ws_api.ws_clear_discovered_contacts, hass, conn,
+            {"id": 1, "entry_id": "meshcore_entry"},
+        )
+    assert conn.results == [(1, {"removed": 1})]
+    reg.async_remove.assert_not_called()
+    if may_remove:
+        coordinator._remove_discovered_contact_entities.assert_called_once_with(_RC_FULL_PK)
+        coordinator.forget_contact_sensor.assert_called_once_with(_RC_PREFIX)
+        coordinator.defer_discovered_teardown.assert_not_called()
+    else:
+        coordinator._remove_discovered_contact_entities.assert_not_called()
+        coordinator.defer_discovered_teardown.assert_called_once_with(_RC_FULL_PK)
 
 
 # ─── ws_set_device_config: device-config commands report real outcomes ──

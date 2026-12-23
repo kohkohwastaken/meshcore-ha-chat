@@ -1162,7 +1162,7 @@ export class NodeSummary extends LitElement {
       const v = this._readNumber(flags.entity_id);
       const set = decodeErrFlags(Number.isFinite(v) ? (v as number) : null);
       rows.push(html`<div class="health-row" @click=${() => this._fireMoreInfo(flags.entity_id)}>
-        <span class="hk">Flags since restart${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Notes the radio sets the first time something happens, kept until it restarts or its stats are cleared. ' + ERR_FLAGS.map((f) => `${f.name}: ${f.what}.`).join(' ') + ' Shown as Full Events in Home Assistant, but it is not a count.' })}</span>
+        <span class="hk">Flags since restart${this._renderInfoTip({ band: 'info', fillPct: 0, tooltip: 'Notes the radio sets the first time something happens, kept until it restarts or its stats are cleared. ' + ERR_FLAGS.map((f) => `${f.name}: ${f.what}.`).join(' ') + ' Older meshcore-ha versions name it Full Events, but it is not a count.' })}</span>
         <span class="hv">${set.length ? set.map((f) => html`<span class="hbadge ${f.level}" title=${`Since its last restart or Clear stats, ${f.what}.`}>${f.name}</span> `) : html`<span class="hbadge ok">None</span>`}</span></div>`);
     }
     const ids = this._companionIds();

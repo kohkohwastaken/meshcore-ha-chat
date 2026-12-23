@@ -750,21 +750,9 @@ async def ws_clear_discovered_contacts(
         from homeassistant.helpers import entity_registry as er
         entity_registry = er.async_get(hass)
         removed = len(coordinator._discovered_contacts)
-        entry_id = coordinator.config_entry.entry_id
 
         for public_key in list(coordinator._discovered_contacts.keys()):
-            pubkey_prefix = public_key[:12]
-            # The tracked set holds the FULL public key, and the integration
-            # registers each contact binary_sensor with unique_id
-            # f"{entry_id}_contact_{pubkey[:12]}" (meshcore binary_sensor.py).
-            coordinator.tracked_diagnostic_binary_contacts.discard(public_key)
-            entity_id = entity_registry.async_get_entity_id(
-                "binary_sensor",
-                MESHCORE_DOMAIN,
-                f"{entry_id}_contact_{pubkey_prefix}",
-            )
-            if entity_id:
-                entity_registry.async_remove(entity_id)
+            _drop_discovered_contact_entities(coordinator, entity_registry, public_key)
 
         coordinator._discovered_contacts.clear()
         invalidate = getattr(coordinator, "invalidate_contacts", None)
@@ -782,6 +770,39 @@ async def ws_clear_discovered_contacts(
 
     connection.send_result(msg["id"], {"removed": removed})
 
+
+
+def _drop_discovered_contact_entities(coordinator, entity_registry, public_key: str) -> None:
+    """Remove a dropped discovered contact's entities, the way meshcore-ha does.
+
+    meshcore-ha 3.0.8+ keeps the entities when the contact is on the node (its
+    sensor is shared with the discovered record) or the node's contact list
+    has not been read yet, and forgets the sensor so the node gets it back
+    when heard again. Older versions get the plain removal.
+    """
+    may_remove = getattr(coordinator, "may_remove_discovered_entities", None)
+    remove = getattr(coordinator, "_remove_discovered_contact_entities", None)
+    if callable(may_remove) and callable(remove):
+        if may_remove(public_key):
+            remove(public_key)
+            forget = getattr(coordinator, "forget_contact_sensor", None)
+            if callable(forget):
+                forget(public_key[:12])
+        else:
+            coordinator.defer_discovered_teardown(public_key)
+        return
+    contact = coordinator._discovered_contacts.get(public_key) or {}
+    if contact.get("added_to_node"):
+        return
+    tracked = getattr(coordinator, "tracked_diagnostic_binary_contacts", None)
+    if tracked is not None:
+        tracked.discard(public_key)
+    entity_id = entity_registry.async_get_entity_id(
+        "binary_sensor", MESHCORE_DOMAIN,
+        f"{coordinator.config_entry.entry_id}_contact_{public_key[:12]}",
+    )
+    if entity_id:
+        entity_registry.async_remove(entity_id)
 
 # ─── meshcore/get_channels ──────────────────────────────────────────
 # Returns channel list with names and settings.
@@ -2066,15 +2087,21 @@ async def ws_remove_neighbor(hass, connection, msg):
                 f"{coordinator.config_entry.entry_id}_repeater_{target_prefix}"
                 f"_neighbor_{neighbor_pubkey[:12]}"
             )
-            for entity in list(entity_registry.entities.values()):
-                if entity.platform == MESHCORE_DOMAIN and (
-                    entity.unique_id or ""
-                ).startswith(unique_id_prefix):
-                    _LOGGER.info(
-                        "Removing neighbor entity: %s", entity.entity_id
-                    )
-                    entity_registry.async_remove(entity.entity_id)
-                    removed += 1
+            # meshcore-ha 3.0.8+ also clears the removed sensors' long-term
+            # statistics in its own helper; use it when it is there.
+            remove_neighbor = getattr(coordinator, "_remove_neighbor_entities", None)
+            if callable(remove_neighbor):
+                removed = len(remove_neighbor(entity_registry, unique_id_prefix))
+            else:
+                for entity in list(entity_registry.entities.values()):
+                    if entity.platform == MESHCORE_DOMAIN and (
+                        entity.unique_id or ""
+                    ).startswith(unique_id_prefix):
+                        _LOGGER.info(
+                            "Removing neighbor entity: %s", entity.entity_id
+                        )
+                        entity_registry.async_remove(entity.entity_id)
+                        removed += 1
 
             # In-memory bookkeeping mirroring the upstream method.
             repeater_neighbors = coordinator._repeater_neighbors.get(
@@ -2936,17 +2963,9 @@ async def ws_clear_stale_nodes(hass, connection, msg):
         return
 
     entity_registry = er.async_get(hass)
-    entry_id = coordinator.config_entry.entry_id
     for i, public_key in enumerate(stale_discovered):
         coordinator._discovered_contacts.pop(public_key, None)
-        tracked = getattr(coordinator, "tracked_diagnostic_binary_contacts", None)
-        if tracked is not None:
-            tracked.discard(public_key)
-        entity_id = entity_registry.async_get_entity_id(
-            "binary_sensor", MESHCORE_DOMAIN, f"{entry_id}_contact_{public_key[:12]}",
-        )
-        if entity_id:
-            entity_registry.async_remove(entity_id)
+        _drop_discovered_contact_entities(coordinator, entity_registry, public_key)
         if (i + 1) % 10 == 0:
             await asyncio.sleep(0)
     if stale_discovered:
