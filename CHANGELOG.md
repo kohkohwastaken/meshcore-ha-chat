@@ -2,6 +2,12 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.19-beta.1
+
+- **Works with meshcore-ha 3.0.8's contact cleanup.** **Clear discovered** no longer deletes the contact sensor of a node that's also on your radio, waits until the radio's contact list has been read, and a cleared node gets its sensor back when it's heard again. On older meshcore-ha, contacts on your radio are now skipped too.
+- **Removing a neighbour** from a repeater also clears its SNR and Seen history on meshcore-ha 3.0.8.
+- **Fixed:** adding or removing a channel showed "saved" even when the radio rejected it. It now shows an error and leaves the channel list as it was.
+
 ## 0.4.18
 
 General release of 0.4.18-beta.1 to beta.29.
