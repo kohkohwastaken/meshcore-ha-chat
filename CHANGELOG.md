@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## 0.4.19-beta.2
+
+- **Fixed:** one node advertising an impossible position (such as latitude 2147) blanked the message path map. Such nodes are now left off the map, and a Location card shows a note in place of the map.
+
 ## 0.4.19-beta.1
 
 - **Works with meshcore-ha 3.0.8's contact cleanup.** **Clear discovered** no longer deletes the contact sensor of a node that's also on your radio, waits until the radio's contact list has been read, and a cleared node gets its sensor back when it's heard again. On older meshcore-ha, contacts on your radio are now skipped too.
