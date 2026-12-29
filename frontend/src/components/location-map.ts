@@ -91,7 +91,13 @@ export class MeshCoreLocationMap extends LitElement {
     }
   };
 
+  /** A node can advertise any number; HA's map card throws on one outside the globe. */
+  private get _valid(): boolean {
+    return Number.isFinite(this.lat) && Number.isFinite(this.lon) && Math.abs(this.lat) <= 90 && Math.abs(this.lon) <= 180;
+  }
+
   updated() {
+    if (!this._valid) return;
     for (const map of this.renderRoot.querySelectorAll('ha-map') as NodeListOf<HaMapElement>) {
       const m = map as unknown as { _mcSet?: boolean; hass?: unknown; editableLocations?: unknown[] };
       if (m._mcSet) continue;
@@ -208,6 +214,7 @@ export class MeshCoreLocationMap extends LitElement {
   }
 
   render() {
+    if (!this._valid) return html`<div class="note">This location is not a real place, so it can't be shown on a map.</div>`;
     if (this._ok === false) return html`<div class="note">Map needs Home Assistant 2026.10 or newer.</div>`;
     const icon = (d: string) => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d=${d}></path></svg>`;
     return html`

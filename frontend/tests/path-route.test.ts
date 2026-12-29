@@ -99,3 +99,13 @@ describe('route on the map', () => {
   });
 
 });
+
+describe('knownNodes positions', () => {
+  it('skips a node advertising a position off the globe', () => {
+    const bad = {
+      'binary_sensor.meshcore_x_contact': { entity_id: 'binary_sensor.meshcore_x_contact', attributes: { public_key: 'aa11bb', adv_name: 'Bad', adv_lat: 2147.483647, adv_lon: 14.0, type: 2 } },
+      'binary_sensor.meshcore_y_contact': { entity_id: 'binary_sensor.meshcore_y_contact', attributes: { public_key: 'cc22dd', adv_name: 'Good', adv_lat: 51.3, adv_lon: 0.4, type: 2 } },
+    };
+    expect(knownNodes(bad).map((n) => n.name)).toEqual(['Good']);
+  });
+});

@@ -59,7 +59,8 @@ export function knownNodes(states: Record<string, StateLike>): MapNode[] {
     const key = typeof a.public_key === 'string' ? a.public_key.toLowerCase() : '';
     const lat = coordinate(a.adv_lat ?? a.latitude);
     const lon = coordinate(a.adv_lon ?? a.longitude);
-    if (!key || lat === null || lon === null) continue;
+    // A node can advertise any number; Home Assistant's map throws on one off the globe.
+    if (!key || lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
     nodes.push({
       key,
       name: String(a.adv_name ?? a.friendly_name ?? key.slice(0, 6)),
