@@ -136,6 +136,35 @@ async def test_terminal_delivery_and_observation_persist(hass, message_type, ack
         await store.async_unload()
 
 
+async def test_late_copies_of_incoming_channel_message_persist(hass):
+    """meshcore-ha's adaptive delivery sends late copies in updates with no id."""
+    entry = MockConfigEntry(domain="meshcore_chat", entry_id="chat", data={})
+    entry.add_to_hass(hass)
+    store = MessageStore(hass, entry)
+    entry.runtime_data = MeshCoreChatRuntimeData(store=store)
+    await store.async_load_index()
+    data = {"entity_id": "binary_sensor.synthetic", "message_type": "channel", "sender_name": "Alice",
+            "message": "hi", "timestamp": "2026-12-30T12:00:00.123456+00:00"}
+    first, late = {"path": "ab", "path_len": 1}, {"path": "abcd", "path_len": 2}
+    try:
+        await _make_message_handler(hass, "chat")(SimpleNamespace(
+            data={**data, "outgoing": False, "rx_log_data": [dict(first)]}))
+        update = _make_delivery_update_handler(hass, "chat")
+        copies = {"rx_log_data": [dict(first), dict(late)], "repeater_count": 2, "progressive": True}
+        await update(SimpleNamespace(data={**data, **copies}))
+        # Same text and sender at another time is a different message.
+        await update(SimpleNamespace(data={**data, **copies, "timestamp": "2026-12-30T12:00:05+00:00", "rx_log_data": [dict(late)]}))
+        await store.flush()
+        store._loaded_conversations.clear()
+        rows = await store._ensure_loaded(data["entity_id"])
+        assert len(rows) == 1
+        assert [e["hop_count"] for e in rows[0]["rx_log_data"]] == [1, 2]
+        assert rows[0]["repeater_count"] == 2
+        assert "collecting" not in rows[0]
+    finally:
+        await store.async_unload()
+
+
 async def test_unnamed_sender_has_same_persisted_identity(hass):
     entry = MockConfigEntry(domain="meshcore_chat", entry_id="chat", data={})
     entry.add_to_hass(hass)

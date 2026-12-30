@@ -2,6 +2,10 @@
 
 All notable changes to **MeshCore Chat for Home Assistant** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) loosely; entries are most-recent-first.
 
+## Unreleased
+
+- **Fixed:** with meshcore-ha's **Adaptive Channel Message Delivery** turned on, repeater copies that arrived late showed on a channel message but weren't saved, so its routes got shorter when the chat reloaded. They're now stored with the message.
+
 ## 0.4.19-beta.2
 
 - **Fixed:** one node advertising an impossible position (such as latitude 2147) blanked the message path map. Such nodes are now left off the map, and a Location card shows a note in place of the map.

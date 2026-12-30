@@ -352,6 +352,13 @@ def _store_message_id(payload: dict) -> str | None:
     return str(msg_id) if msg_id else None
 
 
+def _synthetic_message_id(data: dict) -> str:
+    """Id for an event that carries none: hash of timestamp, sender and text."""
+    text = data.get("message") or data.get("text") or ""
+    raw = f"{data.get('timestamp', '')}|{message_sender(data)}|{text}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
 class SenderTimestamps:
     """Recent received messages' sender timestamps, by message text.
 
@@ -455,11 +462,7 @@ def _make_message_handler(hass: HomeAssistant, entry_id: str, sender_times: Send
             # 12-hex digest, the rt_ bubble cannot be matched and stays
             # alongside the fetched copy → duplicate bubbles until the
             # message-store is rebuilt (e.g. on conversation switch).
-            ts = data.get("timestamp", "")
-            sender = message_sender(data)
-            text = data.get("message") or data.get("text") or ""
-            raw = f"{ts}|{sender}|{text}"
-            msg_id = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+            msg_id = _synthetic_message_id(data)
 
         # Build the stored record from whatever fields the event carries.
         # Missing fields like hop_count and snr are simply not present in
@@ -594,6 +597,17 @@ def _make_delivery_update_handler(hass: HomeAssistant, entry_id: str):
 
         data = event.data or {}
         msg_id = _store_message_id(data)
+        # Late repeater copies of an incoming channel message (meshcore-ha's
+        # adaptive delivery) carry no id, but repeat the timestamp, sender and
+        # text of the message event, so they hash to the id it was stored under.
+        incoming = (
+            not msg_id
+            and data.get("message_type") == "channel"
+            and bool(data.get("rx_log_data"))
+            and bool(data.get("timestamp"))
+        )
+        if incoming:
+            msg_id = _synthetic_message_id(data)
         if not msg_id:
             return
 
@@ -621,7 +635,9 @@ def _make_delivery_update_handler(hass: HomeAssistant, entry_id: str):
             if k in data:
                 kwargs[k] = data[k]
 
-        if "progressive" in data:
+        # No final update follows for an incoming message, so marking it as
+        # collecting would leave it that way for good.
+        if "progressive" in data and not incoming:
             kwargs["collecting"] = progressive
 
         # Enrich rx_log entries (path_nodes/hop_count derived from path/path_len)
